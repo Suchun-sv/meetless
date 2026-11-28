@@ -11,6 +11,7 @@ import { useApp, useGo } from '@/state';
 import { colors, space } from '@/theme';
 import { daysLeft, isOpen, type Id, type Need, type NeedStatus } from '@meetless/core';
 import { urgencyTone } from '@/ui/urgency';
+import { DeleteToast } from './DeleteToast';
 import { mobileNeedsVM, type DeadlineGroup, type NeedRow as Row, type NextReason } from '../model/mobile';
 
 /** Bottom room for the ask bar and the tab bar (mobile-v1 decision 3). */
@@ -171,6 +172,7 @@ export function NeedsMobile({ projectId }: { projectId: Id }) {
     setTimeout(() => setRefreshing(false), 600);
   };
   return (
+    <View style={{ flex: 1 }}>
     <ScrollView testID="page-board" style={styles.root} contentContainerStyle={{ paddingBottom: MOBILE_BOTTOM }} refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
       {vm.next.length > 0 ? (
         <View style={styles.blk}>
@@ -247,6 +249,8 @@ export function NeedsMobile({ projectId }: { projectId: Id }) {
         </View>
       ) : null}
     </ScrollView>
+    <DeleteToast projectId={projectId} />
+    </View>
   );
 }
 

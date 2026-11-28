@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useIsFocused } from 'expo-router';
-import { Avatar, Button, Sheet, Text, TextField } from '@/components/ui';
+import { Avatar, Button, Icon, Sheet, Text, TextField } from '@/components/ui';
 import { useApp, useGo } from '@/state';
 import { colors, radius, space, tones } from '@/theme';
 import { workFor, type Id, type NeedStatus } from '@meetless/core';
@@ -19,6 +19,7 @@ import { DeadlineEdit, OwnerEdit, ParentEdit, ReviseForm, useBusy } from '../Nee
 import { HandoffBlock } from '../../handoff/HandoffBlock';
 import { themeTone } from '../ui/kit';
 import { NeedTrailSheet } from '../../lineage/NeedTrail';
+import { DeleteNeedSheet, DESTRUCTIVE } from './DeleteNeed';
 
 const EXT_MENU: NeedStatus[] = ['todo', 'doing', 'partial', 'met', 'moved', 'dropped'];
 const HYP_MENU: NeedStatus[] = ['testing', 'held', 'refuted', 'parked'];
@@ -30,6 +31,8 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
   // On native the Stack keeps this screen mounted under the next one: the sheet shows only while it is focused.
   const focused = useIsFocused();
   const [trail, setTrail] = useState(false);
+  const [more, setMore] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const vm = useMemo(() => drawerVM(live, me, projectId, needId, today), [live, me, projectId, needId, today]);
   const [menu, setMenu] = useState(false);
   const [pick, setPick] = useState<'deadline' | 'owner' | 'parent' | null>(null);
@@ -44,6 +47,8 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
     setReason(null);
     setShare(SHARE_IDLE);
     setTrail(false);
+    setMore(false);
+    setDeleting(false);
   }, [needId]);
 
   if (!vm) {
@@ -103,6 +108,7 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
       </View>
     </View>
   );
+  if (deleting) return <DeleteNeedSheet need={n} open={focused} onBack={() => setDeleting(false)} onDone={onClose} />;
   if (trail) return <NeedTrailSheet projectId={projectId} needId={n.id} open={focused} onClose={onClose} onBack={() => setTrail(false)} />;
   return (
     <Sheet
@@ -122,10 +128,32 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
               {t('pv.mine')}
             </Text>
           ) : null}
+          <View style={{ flex: 1 }} />
+          <Pressable testID="m-more" accessibilityRole="button" accessibilityLabel={t('rv.more')} hitSlop={8} onPress={() => setMore((v) => !v)} style={styles.moreBtn}>
+            <Icon name="more" size={18} color="textSecondary" />
+          </Pressable>
         </View>
       }
     >
       <View testID="need-sheet" style={{ gap: space[3] }}>
+        {more ? (
+          <View testID="m-more-menu" style={styles.menu}>
+            <Pressable accessibilityRole="menuitem" onPress={() => (setMore(false), setMenu(true))} style={styles.menuItem}>
+              <Text size="md">{t('nd.menu.status')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="menuitem" onPress={() => (setMore(false), setPick('deadline'))} style={styles.menuItem}>
+              <Text size="md">{t('nd.menu.deadline')}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="menuitem" onPress={() => (setMore(false), void copy())} style={styles.menuItem}>
+              <Text size="md">{t('need.copySummary')}</Text>
+            </Pressable>
+            <Pressable testID="m-delete" accessibilityRole="menuitem" onPress={() => (setMore(false), setDeleting(true))} style={[styles.menuItem, styles.menuSep]}>
+              <Text size="md" style={{ color: DESTRUCTIVE }}>
+                {t('nd.menu.delete')}
+              </Text>
+            </Pressable>
+          </View>
+        ) : null}
         <Text size="xl" weight="semibold" tight style={{ fontSize: 23, lineHeight: 30 }}>
           {n.title}
         </Text>
@@ -279,7 +307,9 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
 
 const HAIR = StyleSheet.hairlineWidth;
 const styles = StyleSheet.create({
-  kind: { flexDirection: 'row', alignItems: 'baseline', gap: space[2] },
+  kind: { flexDirection: 'row', alignItems: 'center', gap: space[2], flex: 1 },
+  moreBtn: { width: 30, height: 30, borderRadius: 15, backgroundColor: colors.surface, alignItems: 'center', justifyContent: 'center' },
+  menuSep: { borderTopWidth: 6, borderTopColor: colors.surface },
   stRow: { flexDirection: 'row', alignItems: 'center', gap: space[3], flexWrap: 'wrap' },
   stBtn: { height: 32, paddingHorizontal: 12, borderRadius: radius.full, justifyContent: 'center' },
   menu: { borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.bg, overflow: 'hidden' },

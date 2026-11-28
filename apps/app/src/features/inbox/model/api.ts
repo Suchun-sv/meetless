@@ -151,7 +151,28 @@ export const addMaterial = (
 export const commitMaterial = (api: ApiFn, materialId: string, body: Record<string, unknown>) => call<CommitResult>(api, 'inbox.commit', { materialId, ...body });
 export const undoMaterial = (api: ApiFn, materialId: string) => call<{ ok: true }>(api, 'inbox.undo', { materialId });
 export const retryMaterial = (api: ApiFn, materialId: string) => call<{ rev: number }>(api, 'inbox.retry', { materialId });
-export const removeMaterial = (api: ApiFn, materialId: string) => call<{ ok: true }>(api, 'inbox.remove', { materialId });
+/**
+ * Deletes one material into 最近删除. A committed one is `hide` (只从列表移除, the default: project
+ * content stays) or `undo` (撤销并删除: the batch is undone first, only before `undoUntil`). An
+ * `input:` / `proposal:` item has no row: its pending extracts are ignored, or the proposal rejected,
+ * and that cannot be restored.
+ */
+export const removeMaterial = (api: ApiFn, materialId: string, mode?: 'hide' | 'undo') => call<{ ok: true }>(api, 'inbox.remove', { materialId, ...(mode ? { mode } : {}) });
+export const removeMaterials = (api: ApiFn, ids: string[], mode?: 'hide' | 'undo') => call<{ removed: string[]; failed: { id: string; code: string }[] }>(api, 'inbox.removeMany', { ids, ...(mode ? { mode } : {}) });
+/** 清空已处理: every committed and empty material, 只从列表移除 (project content always stays). */
+export const clearProcessed = (api: ApiFn) => call<{ removed: number }>(api, 'inbox.clearProcessed', {});
+
+/** A material in 最近删除: how it was deleted, and when it goes for good. */
+export interface InboxTrashCard extends InboxCard {
+  deletedAt: string;
+  mode: 'pending' | 'hide' | 'undo';
+  purgeAt: string;
+}
+export const listTrash = (api: ApiFn) => call<{ items: InboxTrashCard[] }>(api, 'inbox.trash', {});
+/** Back to its group: pending → 待你确认, hide → 最近收进来的, undo → pending again. */
+export const restoreMaterial = (api: ApiFn, materialId: string) => call<{ ok: true }>(api, 'inbox.restore', { materialId });
+/** For good. Sources that project items still cite stay openable. */
+export const purgeMaterial = (api: ApiFn, materialId: string) => call<{ ok: true }>(api, 'inbox.purge', { materialId });
 
 /** Seeds the mock with the signed-in user's projects so its suggestions name real ones. */
 export const seedMockProjects = (ids: string[]) => mockInbox.seed(ids);

@@ -15,7 +15,7 @@ import { useCurrent } from './useCurrent';
 import { useCcAvailable } from '@/features/chat/cc/useCcAvailable';
 
 /** A2 flips this with the project 最近删除 page (mobile-v2-delete D8); until then the ⋯ item stays hidden. */
-const DELETED_PAGE_READY = false;
+const DELETED_PAGE_READY = true;
 
 /** Page titles for the compact header (‹ back + large title). */
 const TITLE: Record<string, MessageKey> = {
@@ -250,7 +250,8 @@ export function PhoneHeader() {
     if (router.canGoBack()) router.back();
     else router.navigate(pid ? routeToHref({ view: 'board', projectId: pid }) : inInbox ? '/inbox' : '/');
   };
-  const key = TITLE[cur.section];
+  // 需求's 最近删除 (/inbox/trash) is a compact page under 需求 with its own title.
+  const key = cur.path === '/inbox/trash' ? 'xp.recentlyDeleted' : TITLE[cur.section];
   return (
     <View>
       <NavRow

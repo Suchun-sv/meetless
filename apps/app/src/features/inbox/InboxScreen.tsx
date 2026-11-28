@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, ScrollView, StyleSheet, TextInput, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { ClipboardOffer, Text } from '@/components/ui';
+import { ClipboardOffer, Icon as UiIcon, Text } from '@/components/ui';
 import { AvatarMenu } from '@/features/home/ui/mine/AvatarMenu';
 import { routePath, useApp } from '@/state';
 import { colors, fontFor, hasCjk, radius, space, useLayout } from '@/theme';
@@ -12,6 +12,11 @@ import { clearDoneToast, useDoneToast } from './model/toast';
 import { useInbox } from './model/useInbox';
 import { InboxDoneBar } from './ui/DoneBar';
 import { MaterialCard } from './ui/MaterialCard';
+import { ActionMenu, closeOpenRow, ConfirmDialog, RED, SwipeRow } from './delete/parts';
+import { RemoveSheet } from './delete/RemoveSheet';
+import { useDeleteActions } from './delete/useDeleteActions';
+import { listTrash } from './model/api';
+import { onInboxChanged } from './model/watch';
 
 function Pill({ icon, label, onPress, testID }: { icon: IconName; label: string; onPress: () => void; testID?: string }) {
   return (
@@ -53,6 +58,39 @@ function DoneToast({ onUndone }: { onUndone: () => void }) {
     const pid = toast.projectIds[0];
     if (pid) router.push(routePath({ view: 'board', projectId: pid }) as Href);
   };
+  if (toast.action) {
+    const act = toast.action;
+    return (
+      <View style={styles.toast} testID="inbox-toast">
+        <Icon name="checkCircle" size={20} color={colors.successBg} />
+        <Text size="md" color="textInverse" style={styles.grow} numberOfLines={2}>
+          {toast.text}
+        </Text>
+        <Pressable
+          onPress={() => {
+            clearDoneToast();
+            void Promise.resolve(act.run()).then(onUndone);
+          }}
+          hitSlop={8}
+          testID="toast-action"
+        >
+          <Text size="md" weight="semibold" color="textInverse">
+            {act.label}
+          </Text>
+        </Pressable>
+      </View>
+    );
+  }
+  if (!toast.materialId || toast.projectIds.length === 0) {
+    return (
+      <View style={styles.toast} testID="inbox-toast">
+        <Icon name="checkCircle" size={20} color={colors.successBg} />
+        <Text size="md" color="textInverse" style={styles.grow} numberOfLines={2}>
+          {toast.text}
+        </Text>
+      </View>
+    );
+  }
   return (
     <View style={styles.toast} testID="inbox-toast">
       <Icon name="checkCircle" size={20} color={colors.successBg} />
@@ -89,6 +127,17 @@ export function InboxScreen() {
   const field = useRef<TextInput | null>(null);
   const page = useRef<View | null>(null);
   const toast = useDoneToast();
+  // D5 batch edit, D2 long-press menu, the ⋯ menu, and 最近删除's count (D6).
+  const [edit, setEdit] = useState(false);
+  const [sel, setSel] = useState<Set<string>>(new Set());
+  const [menuFor, setMenuFor] = useState<InboxCard | null>(null);
+  const [more, setMore] = useState(false);
+  const [trashN, setTrashN] = useState(0);
+  useEffect(() => {
+    const load = () => void listTrash(api as unknown as ApiFn).then((r) => setTrashN(r.items.length)).catch(() => undefined);
+    load();
+    return onInboxChanged(load);
+  }, [api]);
 
   // Web and desktop: the whole page takes dropped files, one material each.
   useEffect(() => {
@@ -142,6 +191,22 @@ export function InboxScreen() {
     }
     router.push(`/inbox/${encodeURIComponent(c.id)}` as Href);
   };
+  const look = (c: InboxCard) => {
+    const pid = c.committed?.projectIds?.[0] ?? c.projectIds[0];
+    if (pid) router.push(routePath({ view: 'board', projectId: pid }) as Href);
+  };
+  const del = useDeleteActions(open, look);
+  const toggle = (c: InboxCard) =>
+    setSel((cur) => {
+      const n = new Set(cur);
+      if (n.has(c.id)) n.delete(c.id);
+      else n.add(c.id);
+      return n;
+    });
+  const leaveEdit = () => {
+    setEdit(false);
+    setSel(new Set());
+  };
   const retry = async (c: InboxCard) => {
     await retryMaterial(api as unknown as ApiFn, c.id).catch(() => undefined);
     void refresh();
@@ -153,17 +218,67 @@ export function InboxScreen() {
   const can = text.trim().length > 0 && !input.busy;
   const ph = t('inb.ph');
   const fresh = toast && Date.now() - toast.at < 3000 ? toast.materialId : null;
+  const all = [...pending, ...recent];
+  const chosen = all.filter((c) => sel.has(c.id));
+  const processed = recent.filter((c) => c.status === 'committed' || c.status === 'empty').length;
+
+  /** One material: a swipe row with its long-press menu, or a selectable row in batch edit. */
+  const row = (c: InboxCard, extra: { highlight?: boolean; retry?: boolean } = {}) =>
+    edit ? (
+      <Pressable key={c.id} onPress={() => toggle(c)} style={styles.selRow} testID="inbox-select-row">
+        <View style={[styles.check, sel.has(c.id) && styles.checkOn]}>{sel.has(c.id) && <Icon name="check" size={16} color={colors.textInverse} />}</View>
+        <View style={styles.grow}>
+          <MaterialCard c={c} onPress={() => toggle(c)} />
+        </View>
+      </Pressable>
+    ) : (
+      <SwipeRow key={c.id} actions={del.swipeActions(c)}>
+        <MaterialCard
+          c={c}
+          highlight={extra.highlight}
+          onPress={() => {
+            if (!closeOpenRow()) open(c);
+          }}
+          onLongPress={() => {
+            if (!closeOpenRow()) setMenuFor(c);
+          }}
+          {...(extra.retry ? { onRetry: () => void retry(c) } : {})}
+        />
+      </SwipeRow>
+    );
 
   return (
     <View ref={page} style={styles.root}>
       <ScrollView contentContainerStyle={[styles.content, { paddingHorizontal: phone ? space[4] : space[8] }]} keyboardShouldPersistTaps="handled" testID="inbox">
         <View style={styles.column}>
-          <View style={styles.top}>
-            <AvatarMenu />
-          </View>
+          {edit ? (
+            <View style={styles.editTop}>
+              <Pressable onPress={() => setSel(sel.size === all.length ? new Set() : new Set(all.map((c) => c.id)))} hitSlop={8} testID="edit-all">
+                <Text size="md">{t('del.selectAll')}</Text>
+              </Pressable>
+              <Pressable onPress={leaveEdit} hitSlop={8} testID="edit-done">
+                <Text size="md" weight="semibold">
+                  {t('del.done')}
+                </Text>
+              </Pressable>
+            </View>
+          ) : (
+            <View style={styles.top}>
+              {all.length > 0 && (
+                <Pressable onPress={() => setEdit(true)} hitSlop={8} testID="inbox-edit">
+                  <Text size="md">{t('del.edit')}</Text>
+                </Pressable>
+              )}
+              <Pressable onPress={() => setMore(true)} hitSlop={8} accessibilityLabel={t('del.more')} testID="inbox-more">
+                <UiIcon name="more" size={24} />
+              </Pressable>
+              <AvatarMenu />
+            </View>
+          )}
           <Text weight="semibold" style={styles.title}>
-            {t('inb.title')}
+            {edit ? t('del.selected', { n: sel.size }) : t('inb.title')}
           </Text>
+          {!edit && (
           <View style={[styles.box, drag && styles.boxDrag]}>
             {drag ? (
               <Text size="md" color="info" style={styles.dropText}>
@@ -191,9 +306,10 @@ export function InboxScreen() {
               </Pressable>
             </View>
           </View>
-          <ClipboardOffer onPaste={(p) => (p.kind === 'text' ? setText((cur) => (cur ? `${cur}\n${p.text}` : p.text)) : void input.pasteImage(p.base64))} />
+          )}
+          {!edit && <ClipboardOffer onPaste={(p) => (p.kind === 'text' ? setText((cur) => (cur ? `${cur}\n${p.text}` : p.text)) : void input.pasteImage(p.base64))} />}
 
-          {empty && (
+          {empty && !edit && (
             <View style={styles.empty}>
               <Text size="sm" color="textTertiary">
                 {t('inb.emptyHint')}
@@ -211,20 +327,25 @@ export function InboxScreen() {
               <Text size="md" weight="medium" color="textSecondary">
                 {t('inb.pending', { n: pending.length })}
               </Text>
-              {pending.map((c) => (
-                <MaterialCard key={c.id} c={c} onPress={() => open(c)} />
-              ))}
+              {pending.map((c) => row(c))}
             </View>
           )}
 
           {recent.length > 0 && (
             <View style={styles.group}>
-              <Text size="md" weight="medium" color="textSecondary">
-                {t('inb.recent')}
-              </Text>
-              {recent.map((c) => (
-                <MaterialCard key={c.id} c={c} highlight={c.id === fresh} onPress={() => open(c)} onRetry={() => void retry(c)} />
-              ))}
+              <View style={styles.groupHead}>
+                <Text size="md" weight="medium" color="textSecondary" style={styles.grow}>
+                  {t('inb.recent')}
+                </Text>
+                {processed > 0 && !local && (
+                  <Pressable onPress={() => del.askClear(processed)} hitSlop={8} testID="inbox-clear">
+                    <Text size="md" color="info">
+                      {t('del.clear')}
+                    </Text>
+                  </Pressable>
+                )}
+              </View>
+              {recent.map((c) => row(c, { highlight: c.id === fresh, retry: true }))}
               {(list?.older ?? 0) > 0 && (
                 <Text size="sm" color="textTertiary" style={styles.older}>
                   {t('inb.older', { n: list!.older })}
@@ -232,12 +353,49 @@ export function InboxScreen() {
               )}
             </View>
           )}
+          {trashN > 0 && !edit && (
+            <Pressable onPress={() => router.push('/inbox/trash' as Href)} style={styles.trashRow} testID="inbox-trash-row">
+              <Text size="md" color="textSecondary" style={styles.grow}>
+                {t('del.trashRow', { n: trashN })}
+              </Text>
+              <Icon name="right" size={18} />
+            </Pressable>
+          )}
         </View>
       </ScrollView>
-      <View style={styles.bottom} pointerEvents="box-none">
-        <InboxDoneBar />
-      </View>
+      {edit ? (
+        <View style={styles.editBar}>
+          <View style={styles.grow} />
+          <Pressable disabled={chosen.length === 0} onPress={() => del.deleteSelected(chosen)} hitSlop={8} testID="edit-delete">
+            <Text size="md" weight="semibold" style={{ color: chosen.length ? RED : colors.textTertiary }}>
+              {t('del.deleteN', { n: chosen.length })}
+            </Text>
+          </Pressable>
+        </View>
+      ) : (
+        <View style={styles.bottom} pointerEvents="box-none">
+          <InboxDoneBar />
+        </View>
+      )}
       <DoneToast onUndone={() => void refresh()} />
+      <ActionMenu open={!!menuFor} title={menuFor?.title} rows={menuFor ? del.menuRows(menuFor) : []} onClose={() => setMenuFor(null)} />
+      <ActionMenu
+        open={more}
+        rows={[
+          { label: t('del.trashMenu', { n: trashN }), onPress: () => router.push('/inbox/trash' as Href), testID: 'more-trash' },
+          ...(processed > 0 && !local ? [{ label: t('del.clear'), onPress: () => del.askClear(processed) }] : []),
+        ]}
+        onClose={() => setMore(false)}
+      />
+      <ConfirmDialog spec={del.confirm} onClose={() => del.setConfirm(null)} />
+      <RemoveSheet
+        cards={del.removing}
+        onClose={() => del.setRemoving(null)}
+        onRemove={(mode) => {
+          void del.onRemove(mode);
+          leaveEdit();
+        }}
+      />
     </View>
   );
 }
@@ -246,7 +404,14 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: colors.bg },
   content: { paddingBottom: 120 },
   column: { width: '100%', maxWidth: 720, alignSelf: 'center', gap: space[4] },
-  top: { flexDirection: 'row', justifyContent: 'flex-end', paddingTop: space[3] },
+  top: { flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', gap: space[4], paddingTop: space[3] },
+  editTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: space[3], minHeight: 44 },
+  groupHead: { flexDirection: 'row', alignItems: 'center' },
+  selRow: { flexDirection: 'row', alignItems: 'center', gap: space[3] },
+  check: { width: 24, height: 24, borderRadius: 12, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
+  checkOn: { backgroundColor: colors.info, borderColor: colors.info },
+  trashRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: space[3], marginTop: space[2] },
+  editBar: { flexDirection: 'row', alignItems: 'center', borderTopWidth: 1, borderTopColor: colors.border, backgroundColor: colors.bg, paddingHorizontal: space[5], paddingVertical: space[4] },
   title: { fontSize: 32, lineHeight: 40, letterSpacing: -0.64, marginTop: -space[2] },
   box: { backgroundColor: colors.textInverse, borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 16, padding: space[3] + 2, gap: space[3] },
   boxDrag: { borderStyle: 'dashed', borderColor: colors.info, backgroundColor: colors.infoBg },

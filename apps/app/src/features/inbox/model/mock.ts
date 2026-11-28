@@ -14,6 +14,17 @@ let projects: string[] = [];
 /** Materials name projects by placeholder (@P0, @P1, @P2), resolved to the user's real projects when sent. */
 const real = <T,>(x: T): T => JSON.parse(JSON.stringify(x).replace(/@P([0-2])/g, (_, i: string) => projects[Number(i)] ?? projects[0] ?? 'p1')) as T;
 const store = new Map<string, InboxMaterial>();
+/** 最近删除: deleted materials with how and when (dev mock only). */
+const trash = new Map<string, { m: InboxMaterial; deletedAt: string; mode: 'pending' | 'hide' | 'undo' }>();
+const DAY = 864e5;
+function trashIt(id: string, mode: 'pending' | 'hide' | 'undo') {
+  const m = store.get(id);
+  if (!m) return;
+  store.delete(id);
+  if (m.status === 'analyzing') return; // analysing: stopped and discarded, not kept
+  if (mode === 'undo') Object.assign(m, { status: 'ready', committed: undefined });
+  trash.set(id, { m, deletedAt: now(), mode });
+}
 let seeded = false;
 
 const zero = { items: 0, projects: 0, duplicates: 0, conflicts: 0 };
@@ -38,7 +49,11 @@ function seedStore() {
     material({ id: 'm-mail', kind: 'mail', title: '陈老师：RE: TODS 扩展版和 Tutorial', source: '邮件', addedAt: ago(90), status: 'ready', counts: { items: 5, projects: 2, duplicates: 1, conflicts: 0 }, projectIds: [a, b], items, summary: '陈老师希望 TODS 扩展版补相关工作，Tutorial 讲义 12月10日 前交初稿。', routing: { candidates: [{ projectId: a, reason: 'TODS 扩展版是这篇论文的期刊版' }, { projectId: b, reason: 'Tutorial 讲义和这个项目的交付有关' }] } }),
     material({ id: 'proposal:mock', kind: 'proposal', title: 'Agent 提议：VLDB 投稿 N6 改成 12 页以内', source: '项目 Agent', addedAt: ago(60 * 14), status: 'ready', counts: { items: 1, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], items: [{ id: 'pr1', type: 'rev', text: 'N6 改成 12 页以内', projectId: a }], routing: { candidates: [{ projectId: a, reason: '项目 Agent 在这个项目里提的' }] } }),
     material({ id: 'm-chat', kind: 'chat', title: '微信：和李同学的聊天', source: '12 条消息', addedAt: ago(2), status: 'analyzing', stage: 'extracting', progress: null }),
-    material({ id: 'm-pdf', kind: 'pdf', title: '作业4_批改要求.pdf', source: 'PDF 6 页', addedAt: ago(60 * 20), status: 'committed', counts: { items: 3, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [c], committed: { projectIds: [c], count: 3 } }),
+    material({ id: 'm-pdf', kind: 'pdf', title: '作业4_批改要求.pdf', source: 'PDF 6 页', addedAt: ago(60 * 20), status: 'committed', counts: { items: 3, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [c], committed: { projectIds: [c], count: 3 }, items: [
+      { id: 'p1', type: 'need', text: '作业4 按新标准批改', projectId: c },
+      { id: 'p2', type: 'need', text: '12月10日 前交成绩表', projectId: c },
+      { id: 'p3', type: 'hyp', text: '自动评分能覆盖大部分题目', projectId: c },
+    ] }),
     material({ id: 'm-empty', kind: 'image', title: '截图 11月27日', source: '图片', addedAt: ago(60 * 30), status: 'empty' }),
     // For A2's review shots: B3 (one project, a duplicate and a due conflict), B7 (a new project), a failure.
     material({
@@ -85,6 +100,13 @@ function seedStore() {
     material({ id: 'm-failed', kind: 'image', title: '扫描件 作业说明', source: '图片', addedAt: ago(60 * 3), status: 'failed', error: { code: 'UNREADABLE', message: '扫描件太模糊' } }),
   ])
     store.set(m.id, m);
+  for (const [m, days, mode] of [
+    [material({ id: 't-pdf', kind: 'pdf', title: '作业3_批改要求.pdf', source: 'PDF 4 页', status: 'ready', counts: { items: 2, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [c] }), 0, 'undo'],
+    [material({ id: 't-mail', kind: 'mail', title: '教务处：期末监考安排', source: '邮件', status: 'ready', counts: { items: 1, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [c] }), 3, 'pending'],
+    [material({ id: 't-chat', kind: 'chat', title: '微信：和王同学的聊天', source: '8 条消息', status: 'committed', counts: { items: 2, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], committed: { projectIds: [a], count: 2 } }), 8, 'hide'],
+    [material({ id: 't-img', kind: 'image', title: 'IMG_1988.PNG', source: '图片', status: 'empty' }), 28, 'pending'],
+  ] as const)
+    trash.set(m.id, { m, deletedAt: new Date(Date.now() - days * DAY).toISOString(), mode });
   void play(store.get('m-chat')!, false);
 }
 
@@ -202,8 +224,37 @@ export const mockInbox = {
         bump(m, { projectIds: [pid], counts: { ...m.counts, projects: 1 }, items: m.items.map((x) => ({ ...x, projectId: pid })), routing: { candidates: [{ projectId: pid, reason: '你选的项目' }] } });
         return real({ ...m, items: [...m.items] }) as T;
       }
-      case 'inbox.remove':
-        store.delete(id);
+      case 'inbox.remove': {
+        const mode = input.mode === 'undo' ? 'undo' : m?.status === 'committed' ? 'hide' : 'pending';
+        trashIt(id, mode);
+        return { ok: true } as T;
+      }
+      case 'inbox.removeMany': {
+        const ids = (input.ids as string[]) ?? [];
+        for (const x of ids) trashIt(x, input.mode === 'undo' ? 'undo' : store.get(x)?.status === 'committed' ? 'hide' : 'pending');
+        return { removed: ids, failed: [] } as T;
+      }
+      case 'inbox.clearProcessed': {
+        const ids = [...store.values()].filter((x) => x.status === 'committed' || x.status === 'empty').map((x) => x.id);
+        for (const x of ids) trashIt(x, store.get(x)?.status === 'committed' ? 'hide' : 'pending');
+        return { removed: ids.length } as T;
+      }
+      case 'inbox.trash': {
+        const items = [...trash.values()]
+          .sort((x, y) => y.deletedAt.localeCompare(x.deletedAt))
+          .map((x) => ({ ...card(x.m), deletedAt: x.deletedAt, mode: x.mode, purgeAt: new Date(Date.parse(x.deletedAt) + 30 * DAY).toISOString() }));
+        return real({ items }) as T;
+      }
+      case 'inbox.restore': {
+        const x = trash.get(id);
+        if (x) {
+          trash.delete(id);
+          store.set(id, x.m);
+        }
+        return { ok: true } as T;
+      }
+      case 'inbox.purge':
+        trash.delete(id);
         return { ok: true } as T;
     }
     throw new Error(`mock: ${name}`);

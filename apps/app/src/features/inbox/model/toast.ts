@@ -6,6 +6,8 @@ export interface DoneToast {
   text: string;
   projectIds: string[];
   at: number;
+  /** Replaces 撤销 / 去看看 (delete toasts: 撤销 = restore, or 重做 after a swipe undo). */
+  action?: { label: string; run: () => void | Promise<void> };
 }
 
 let current: DoneToast | null = null;

@@ -44,7 +44,7 @@ export function stageText(t: Translator['t'], c: Pick<InboxCard, 'stage' | 'prog
  * status line by state, the projects it goes to, and amber tags for duplicates and conflicts.
  * `highlight` is B5's green outline on the material just committed.
  */
-export function MaterialCard({ c, onPress, onRetry, highlight }: { c: InboxCard; onPress?: () => void; onRetry?: () => void; highlight?: boolean }) {
+export function MaterialCard({ c, onPress, onLongPress, onRetry, highlight }: { c: InboxCard; onPress?: () => void; onLongPress?: () => void; onRetry?: () => void; highlight?: boolean }) {
   const { t, live, fmtDay, fmtClock } = useApp();
   const proposal = c.kind === 'proposal';
   const myProjects = Object.values(live.projects).length;
@@ -105,7 +105,7 @@ export function MaterialCard({ c, onPress, onRetry, highlight }: { c: InboxCard;
   }
   const tags = [c.counts.duplicates ? t('inb.dup', { n: c.counts.duplicates }) : null, c.counts.conflicts ? t('inb.conflict', { n: c.counts.conflicts }) : null].filter(Boolean) as string[];
   return (
-    <Pressable accessibilityRole="button" disabled={!onPress || c.status === 'empty'} onPress={onPress} style={({ pressed }: { pressed: boolean }) => [styles.card, highlight && styles.hl, pressed && styles.pressed]} testID="inbox-card">
+    <Pressable accessibilityRole="button" disabled={!onPress && !onLongPress} onPress={c.status === 'empty' ? undefined : onPress} onLongPress={onLongPress} delayLongPress={400} style={({ pressed }: { pressed: boolean }) => [styles.card, highlight && styles.hl, pressed && styles.pressed]} testID="inbox-card">
       <View style={[styles.icon, proposal && styles.iconAi]}>
         <Icon name={ICON[c.kind]} size={20} color={proposal ? colors.ai : colors.textSecondary} />
       </View>
