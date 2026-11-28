@@ -1315,6 +1315,7 @@
   "rv.ref.links": "Linked needs",
   "rv.ref.add": "Add as a reference of {name}",
   "rv.ref.asNeeds": "Split into needs instead",
+  "rv.trashed": "This material is in Recently deleted. Restore it to continue.",
   "rv.ref.added": "Added to {name} as a reference: {title}",
   "inb.toastRef": "Added as a reference in {p}",
   "v4.refOf": "Reference in {p}",
@@ -1415,5 +1416,12 @@
   "ref.f.reposAll": "Show all {n}",
   "ref.f.reposLess": "Show fewer",
   "rv.ref.choose": "Pick a project",
-  "rv.ref.noProject": "No project fits yet; pick one."
+  "rv.ref.noProject": "No project fits yet; pick one.",
+  "ref.drop.hint": "Drop to add as references",
+  "ref.drop.skip": "{n} skipped: only Markdown, text, PDF and Word files, no folders",
+  "ref.drop.title": "Add {n} references",
+  "ref.drop.go": "Add {n} references",
+  "ref.drop.needs": "Linked needs (for all of them)",
+  "ref.drop.done": "Added",
+  "ref.drop.added": "{n} references added"
 }

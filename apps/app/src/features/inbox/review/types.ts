@@ -56,6 +56,8 @@ export interface ReviewMaterial {
   addedAt?: string;
   at?: string;
   status: 'analyzing' | 'ready' | 'committed' | 'empty' | 'failed';
+  /** Set while it sits in 最近删除 (status stays as it was); commit/addReference refuse it. */
+  deletedAt?: string | null;
   pages?: number | null;
   summary?: string | null;
   due?: { date: IsoDate; quote: string } | null;

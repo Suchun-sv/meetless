@@ -161,6 +161,22 @@ try {
     const ids = await inboxIds();
     check('a dropped file comes in (or at least nothing breaks)', ids.length > n0, `${n0} -> ${ids.length}`);
   });
+  await step('drop on 参考', async () => {
+    // Opens the batch add sheet only: ref-drop-go is never pressed, so nothing is added.
+    await go('/p/sample-paper/references', 'page-references');
+    await win.evaluate(() => {
+      const el = document.querySelector('[data-testid="page-references"]');
+      const dt = new DataTransfer();
+      dt.items.add(new File(['# 拖放测试\n只检查参考页的拖放，不会添加。'], 'smoke-ref.md', { type: 'text/markdown' }));
+      for (const type of ['dragenter', 'dragover', 'drop']) el.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: dt }));
+    });
+    await tid('ref-drop-row').first().waitFor({ timeout: 10_000 }).catch(() => {});
+    const rows = await tid('ref-drop-row').count();
+    await sleep(500); // the wide sheet fades in
+    await shot('07b-ref-drop');
+    const still = await win.evaluate(() => location.pathname);
+    check('a file dropped on 参考 opens the add sheet (not submitted)', rows === 1 && still.endsWith('/references'), `${rows} rows at ${still}`);
+  });
   await step('board', async () => {
     await go('/p/sample-paper/board', 'need-card');
     await shot('08-board');

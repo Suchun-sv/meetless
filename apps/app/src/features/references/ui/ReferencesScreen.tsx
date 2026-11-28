@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { noDots, type Id } from '@meetless/core';
 import { Button, MenuSheet, Text } from '@/components/ui';
@@ -8,7 +8,9 @@ import { colors, layout, space, useLayout } from '@/theme';
 import { Icon } from '../../inputs/ui/icons';
 import { REFERENCES_MODE, referencesChanged, useReferences, useReferencesClient } from '../model/client';
 import { ReferenceError, type DeletedReference, type Reference } from '../model/types';
-import { bySeq, metaParts, needCodes } from '../model/view';
+import { bySeq, DOC_NAME, metaParts, needCodes } from '../model/view';
+import { DropAddSheet } from './DropAddSheet';
+import { useFileDrop, type Dropped } from './drop';
 import { refErrorText, useOpenReference } from './actions';
 import { NeedCode, ReadOnlyBadge, SeqLabel } from './bits';
 import { AddReferenceSheet, LinkNeedsRefSheet, PurposeSheet } from './RefSheets';
@@ -72,8 +74,23 @@ export function ReferencesScreen() {
 
   const refs = bySeq(data?.references ?? []);
 
+  // Web and desktop: drop files anywhere on the page to add them (one sheet for the whole drop).
+  const { notify } = useApp();
+  const root = useRef<View>(null);
+  const [dropped, setDropped] = useState<File[] | null>(null);
+  const onDrop = useCallback(
+    ({ files, folders }: Dropped) => {
+      const ok = files.filter((f) => DOC_NAME.test(f.name) && f.size > 0);
+      const skipped = files.length - ok.length + folders;
+      if (skipped > 0) notify('error', t('ref.drop.skip', { n: skipped }));
+      if (ok.length > 0) setDropped(ok);
+    },
+    [notify, t],
+  );
+  const drag = useFileDrop(root, onDrop, REFERENCES_MODE !== 'off');
+
   return (
-    <View style={{ flex: 1, backgroundColor: colors.bg }} testID="page-references">
+    <View ref={root} style={{ flex: 1, backgroundColor: colors.bg }} testID="page-references">
       <ScrollView contentContainerStyle={[st.body, !phone && st.wide]}>
         {!phone ? (
           <View style={st.head}>
@@ -115,6 +132,18 @@ export function ReferencesScreen() {
           </Text>
         ) : null}
       </ScrollView>
+      {drag ? (
+        <View pointerEvents="none" style={st.drop} testID="ref-drop-overlay">
+          <Icon name="file-text" size={28} color={colors.info} />
+          <Text size="lg" weight="semibold" color="info">
+            {t('ref.drop.hint')}
+          </Text>
+          <Text size="sm" color="info">
+            {t('ref.f.fileTypes')}
+          </Text>
+        </View>
+      ) : null}
+      {dropped ? <DropAddSheet projectId={projectId} files={dropped} onClose={() => setDropped(null)} /> : null}
       <AddReferenceSheet open={adding} projectId={projectId} onClose={() => setAdding(false)} />
       {menu.ui}
     </View>
@@ -239,4 +268,5 @@ const st = StyleSheet.create({
   more: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },
   delHead: { flexDirection: 'row', alignItems: 'center', minHeight: 44 },
   delRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingVertical: space[2] },
+  drop: { position: 'absolute', top: space[3], left: space[3], right: space[3], bottom: space[3], borderRadius: 14, borderWidth: 2, borderStyle: 'dashed', borderColor: colors.info, backgroundColor: colors.infoBg, alignItems: 'center', justifyContent: 'center', gap: space[2], opacity: 0.96 },
 });

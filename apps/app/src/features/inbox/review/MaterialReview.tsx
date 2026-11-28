@@ -13,7 +13,7 @@ import { useHeaderActions, useHeaderBack } from '@/shell/chrome';
 import { urgencyTone } from '@/ui/urgency';
 import { clip, daysBetween, myProjectIds, type Id } from '@meetless/core';
 import { projectColors } from '../../home/model/mine';
-import { addAsReference, rerouteMaterial, retryAsNeeds, type ApiFn } from '../model/api';
+import { addAsReference, getMaterial, rerouteMaterial, restoreMaterial, retryAsNeeds, type ApiFn } from '../model/api';
 import { ProjectPicker } from './ProjectPicker';
 import { DueSheet } from '../../needs/ui/DueSheet';
 import type { DuePick } from '../../needs/model/due';
@@ -580,6 +580,34 @@ export function MaterialReview({
   const parentTextOf = (id?: string | null) => (id ? (m.items.find((x) => x.id === id)?.text ?? null) : null);
   const noDlBar = noDl.length ? <NoDeadlineBar n={noDl.length} onSet={() => setDueAsk({ ids: noDl, commit: null })} /> : null;
   const counts = takeCounts(body);
+
+  // In 最近删除 (deleted elsewhere, or opened from an old link): 恢复 first, nothing else can be done.
+  if (m.deletedAt) {
+    const restore = async () => {
+      setBusy(true);
+      try {
+        await restoreMaterial(api as unknown as ApiFn, m.id);
+        setOver(await getMaterial(api as unknown as ApiFn, m.id));
+        notify('info', t('del.restored', { n: 1 }));
+      } catch (e) {
+        notify('error', errorText((e as { code?: string }).code ?? 'ERROR'));
+      } finally {
+        setBusy(false);
+      }
+    };
+    return (
+      <ScrollView testID="rv-trashed" contentContainerStyle={styles.scroll}>
+        <View style={[styles.sug, { gap: space[3] }]}>
+          <Text size="sm" color="textSecondary">
+            {t('rv.trashed')}
+          </Text>
+          <View style={styles.row}>
+            <Button testID="rv-restore" size="sm" variant="primary" label={t('del.restore')} disabled={busy} onPress={restore} />
+          </View>
+        </View>
+      </ScrollView>
+    );
+  }
 
   if (rerouting) {
     return (

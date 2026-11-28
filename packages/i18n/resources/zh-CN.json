@@ -1315,6 +1315,7 @@
   "rv.ref.links": "关联需求",
   "rv.ref.add": "加为 {name} 的参考",
   "rv.ref.asNeeds": "还是当需求拆",
+  "rv.trashed": "这份材料在「最近删除」里，恢复后才能继续处理。",
   "rv.ref.added": "已加为{name}的参考：{title}",
   "inb.toastRef": "已加为 {p} 的参考",
   "v4.refOf": "{p} 的参考",
@@ -1415,5 +1416,12 @@
   "ref.f.reposAll": "显示全部 {n} 个",
   "ref.f.reposLess": "收起",
   "rv.ref.choose": "选一个项目",
-  "rv.ref.noProject": "还没找到合适的项目，选一个放进去。"
+  "rv.ref.noProject": "还没找到合适的项目，选一个放进去。",
+  "ref.drop.hint": "松开以添加为参考",
+  "ref.drop.skip": "有 {n} 项没有加：只支持 Markdown、文本、PDF 和 Word 文件，不支持文件夹",
+  "ref.drop.title": "添加 {n} 份参考",
+  "ref.drop.go": "添加 {n} 份参考",
+  "ref.drop.needs": "关联需求（这几份共用）",
+  "ref.drop.done": "已添加",
+  "ref.drop.added": "已添加 {n} 份参考"
 }
