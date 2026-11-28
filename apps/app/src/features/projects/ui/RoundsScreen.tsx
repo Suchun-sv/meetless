@@ -4,10 +4,11 @@ import { StyleSheet, View } from 'react-native';
 import { daysBetween, projectRounds, SEP, type EventPayloads, type Id, type Round } from '@meetless/core';
 import type { MessageKey } from '@meetless/i18n';
 import { canSubmitRound, ddlStart, nextRoundDraft, roundCreateCommand, roundDraftError, roundUpdateCommand, type RoundDraft } from '@renderer/setup/model';
-import { Button, Screen, Text, TextField } from '@/components/ui';
+import { Button, Screen, Sheet, Text, TextField } from '@/components/ui';
 import { newId, useApp, useProjectId } from '@/state';
-import { colors, radius, space } from '@/theme';
+import { colors, radius, space, useLayout } from '@/theme';
 import { leftText } from '../../dashboard/model/rows';
+import { spanRange } from '../../home/model/mine';
 import { ProjectTimeline } from '../../timeline/ui/ProjectTimeline';
 import { DateField, H2 } from './fields';
 
@@ -28,6 +29,9 @@ function SpanSwitch({ on, onChange, testID }: { on: boolean; onChange: (v: boole
   );
 }
 
+/** A round may be deleted only while every need under it is dropped or parked (core refuses otherwise). */
+const deletable = (needs: { roundId: Id | null; status: string }[], r: Round) => !needs.some((n) => n.roundId === r.id && n.status !== 'dropped' && n.status !== 'parked');
+
 function RoundFields({ prefix, draft, onChange }: { prefix: string; draft: RoundDraft; onChange: (d: RoundDraft) => void }) {
   const { t } = useApp();
   return (
@@ -47,7 +51,19 @@ function RoundFields({ prefix, draft, onChange }: { prefix: string; draft: Round
  * the add form. Delivered DDLs are frozen.
  */
 export function RoundsScreen() {
-  const { live, today, t, fmtDay, submit } = useApp();
+  const { live, today, t, locale, fmtDay, submit, bridge, notify, errorText } = useApp();
+  // Phones: the shell's large title already names the page.
+  const { phone } = useLayout();
+  const [deleting, setDeleting] = useState<Round | null>(null);
+  const [delBusy, setDelBusy] = useState(false);
+  // 「删除截止」: round.updated { removed: true }, no undo. A 422 means needs still sit under it.
+  const remove = async (r: Round) => {
+    setDelBusy(true);
+    const res = await bridge.submit({ id: newId('cmd'), type: 'round.updated', payload: { roundId: r.id, removed: true } });
+    setDelBusy(false);
+    setDeleting(null);
+    if (res.kind === 'rejected') notify('error', res.code === 'INVALID_STATE_TRANSITION' ? t('pj.deleteHasNeeds') : errorText(res.code));
+  };
   const projectId = useProjectId();
   const rounds = projectRounds(live, projectId);
   const [draft, setDraft] = useState<RoundDraft>(() => nextRoundDraft(rounds, today));
@@ -100,7 +116,7 @@ export function RoundsScreen() {
   };
 
   return (
-    <Screen title={t('pj.rounds')}>
+    <Screen title={phone ? undefined : t('pj.rounds')}>
       <View testID="page-rounds">
         <ProjectTimeline projectId={projectId} />
       </View>
@@ -133,7 +149,7 @@ export function RoundsScreen() {
                     <Text style={{ flex: 1, minWidth: 160 }}>
                       {r.title || t('round', { n: r.n })}
                       <Text size="sm" color="textSecondary">
-                        {`${SEP}${fmtDay(r.due)}${r.status !== 'delivered' ? `${SEP}${leftText(t, daysBetween(today, r.due))}` : ''}`}
+                        {r.span ? `${SEP}${spanRange(r.start, r.due, locale)}` : `${SEP}${fmtDay(r.due)}${r.status !== 'delivered' ? `${SEP}${leftText(t, daysBetween(today, r.due))}` : ''}`}
                       </Text>
                     </Text>
                     <Text size="xs" weight="medium" color={STATUS_COLOR[r.status]} tight>
@@ -141,6 +157,13 @@ export function RoundsScreen() {
                     </Text>
                     {r.status === 'planned' ? <Button size="sm" label={t('round.makeCurrent')} testID="round-start-now" onPress={() => void submit('round.started', { roundId: r.id })} /> : null}
                     {r.status !== 'delivered' ? <Button size="sm" label={t('pj.edit')} testID="round-edit" onPress={() => startEdit(r)} /> : null}
+                    {deletable(Object.values(live.needs), r) ? (
+                      <Pressable accessibilityRole="button" hitSlop={6} onPress={() => setDeleting(r)} testID="round-delete">
+                        <Text size="sm" tight style={{ color: colors.destructive }}>
+                          {t(r.span ? 'pj.deleteSpan' : 'pj.delete')}
+                        </Text>
+                      </Pressable>
+                    ) : null}
                   </View>
                 )}
               </View>
@@ -160,11 +183,29 @@ export function RoundsScreen() {
         ) : null}
         <Button variant="primary" label={t('pj.addRound')} busy={addBusy} testID="round-add" onPress={() => void addRound()} style={{ alignSelf: 'flex-start' }} />
       </View>
+      <Sheet
+        open={deleting !== null}
+        onClose={() => setDeleting(null)}
+        title={deleting ? deleting.title || t('round', { n: deleting.n }) : undefined}
+        footer={
+          <View style={{ flexDirection: 'row', gap: space[2], justifyContent: 'flex-end' }}>
+            <Button label={t('common.cancel')} onPress={() => setDeleting(null)} />
+            <Pressable accessibilityRole="button" disabled={delBusy} onPress={() => deleting && void remove(deleting)} style={styles.delBtn} testID="round-delete-confirm">
+              <Text weight="medium" color="textInverse" tight>
+                {t(deleting?.span ? 'pj.deleteSpan' : 'pj.delete')}
+              </Text>
+            </Pressable>
+          </View>
+        }
+      >
+        <Text color="textSecondary">{t('pj.deleteNote')}</Text>
+      </Sheet>
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  delBtn: { backgroundColor: colors.destructive, borderRadius: radius.md, minHeight: 36, paddingHorizontal: space[4], alignItems: 'center', justifyContent: 'center' },
   sw: { flexDirection: 'row', alignItems: 'center', gap: space[2], alignSelf: 'flex-start' },
   track: { width: 30, height: 18, borderRadius: 9, backgroundColor: colors.borderStrong, padding: 2 },
   trackOn: { backgroundColor: colors.text },

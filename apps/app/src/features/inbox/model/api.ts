@@ -81,6 +81,10 @@ export interface CommitResult {
   revised?: number;
   changedDue: number;
   undoUntil: string;
+  /** Deadlines the commit made (newer servers). */
+  createdRounds?: { roundId: string; projectId: string; title: string; due: string }[];
+  /** Items whose new need ended up under no deadline (newer servers). */
+  undatedItems?: string[];
 }
 
 export type AddSource = 'paste' | 'file' | 'camera' | 'album' | 'drop' | 'share';
@@ -90,7 +94,11 @@ type R<T> = { ok: true; data: T } | { ok: false; code: string };
 export type ApiFn = (name: string, input: Record<string, unknown>) => Promise<R<unknown>>;
 
 export class InboxError extends Error {
-  constructor(readonly code: string) {
+  /** The server's error details, e.g. NEEDS_DUE's `{ itemIds }`. */
+  constructor(
+    readonly code: string,
+    readonly details?: unknown,
+  ) {
     super(code);
   }
 }
@@ -109,7 +117,7 @@ export function inboxAvailable(): boolean | null {
 
 const fromMock = <T,>(name: string, input: Record<string, unknown>) =>
   mockInbox.call<T>(name, input).catch((e: unknown) => {
-    throw new InboxError(e instanceof Error ? e.message : 'MOCK');
+    throw new InboxError(e instanceof Error ? e.message : 'MOCK', (e as { details?: unknown }).details);
   });
 
 function unavailable<T>(name: string, input: Record<string, unknown>): Promise<T> {
@@ -134,7 +142,7 @@ async function call<T>(api: ApiFn, name: string, input: Record<string, unknown>)
   if (!r.ok) {
     // A server without the inbox answers the list with NOT_FOUND (404); for one material NOT_FOUND is real.
     if (/NOT_AVAILABLE|UNKNOWN|ROUTE|HTTP_404/.test(r.code) || (name === 'inbox.list' && r.code === 'NOT_FOUND')) return unavailable<T>(name, input);
-    throw new InboxError(r.code);
+    throw new InboxError(r.code, (r as { details?: unknown }).details);
   }
   available = true;
   return r.data as T;

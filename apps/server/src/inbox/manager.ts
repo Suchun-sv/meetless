@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import {
+  currentRound,
   detectExtracts,
   detectScene,
   projectRounds,
@@ -10,6 +11,7 @@ import {
   type IsoDate,
   type Need,
   type Scene,
+  type State,
 } from '@meetless/core';
 import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxRemoveMode, InboxSettings, InboxSource, InboxTrashCard, InboxUndoPreview } from '@meetless/api';
 import { existsSync, rmSync } from 'node:fs';
@@ -62,6 +64,8 @@ interface Doc {
 const POLL_MS = 20_000;
 const UNDO_MS = 7 * 24 * 3600_000;
 const RECENT_DAYS = 30;
+/** Words that make an item the overall task of its material. */
+const UMBRELLA = /整体|总体|总任务|全部|交付/;
 const TRASH_MS = 30 * 86400_000;
 const PURGE_EVERY_MS = 24 * 3600_000;
 const ANALYSIS_MS = 150_000;
@@ -522,14 +526,15 @@ export class InboxManager {
       await this.save(userId, doc);
       await sleep(STEP_MS);
     }
-    const items: InboxItem[] = extracts
-      .filter((x) => x.type === 'new' || x.type === 'hyp')
-      .map((x, i) => {
-        const para = paras.find((p) => p.id === x.paraId)?.text ?? null;
-        // The model spreads the material's date over every item; only an item whose own sentence names one keeps it.
-        const quote = sentenceOf(x.text, para);
-        return { id: `x${i + 1}`, type: x.type === 'hyp' ? 'hyp' : 'need', text: x.text, due: ownDue(x.due, quote), quote, page: pageOf(quote), projectId: null };
-      });
+    const kept = extracts.filter((x) => x.type === 'new' || x.type === 'hyp');
+    const itemId = new Map(kept.map((x, i) => [x.id, `x${i + 1}`]));
+    const items: InboxItem[] = kept.map((x, i) => {
+      const para = paras.find((p) => p.id === x.paraId)?.text ?? null;
+      // The model spreads the material's date over every item; only an item whose own sentence names one keeps it.
+      const quote = sentenceOf(x.text, para);
+      const parent = x.parent ? itemId.get(x.parent) : undefined;
+      return { id: `x${i + 1}`, type: x.type === 'hyp' ? 'hyp' : 'need', text: x.text, due: ownDue(x.due, quote), quote, page: pageOf(quote), projectId: null, ...(parent ? { suggestedParent: parent } : {}) };
+    });
     const first = items.filter((i) => i.due).sort((a, b) => a.due!.localeCompare(b.due!))[0];
     if (first) {
       m.due = { date: first.due!, quote: first.quote };
@@ -563,17 +568,51 @@ export class InboxManager {
     await this.save(userId, doc);
   }
 
-  /** A due date with no deadline on that day in the item's project would create one: said in advance (createsRound). */
+  /**
+   * Per project the items go to: the overall task (umbrella) and its steps (suggestedParent); undated
+   * items follow the overall task's date, or the material's only date (followsDue); and a date with no
+   * deadline on that day would create one, by default (createsRound, one per date).
+   */
   private markRounds(m: InboxMaterial, items: InboxItem[]): InboxItem[] {
     const view = this.deps.service.current;
-    return items.map((it) => {
-      const { createsRound: _old, ...rest } = it;
-      // Only a new need can make a deadline: a revision or a duplicate changes an existing one (a date change there is a due conflict).
-      if (!it.due || it.conflict || it.type === 'rev' || it.duplicateOf) return rest;
+    const out = items.map((it) => {
+      const { createsRound: _c, followsDue: _f, ...rest } = it;
+      return rest as InboxItem;
+    });
+    // Only a new need can make a deadline or have steps: a revision or a duplicate changes an existing one (a date change there is a due conflict).
+    const fresh = (it: InboxItem) => !it.conflict && it.type !== 'rev' && !it.duplicateOf;
+    const groups = new Map<string, InboxItem[]>();
+    for (const it of out) if (fresh(it)) groups.set(it.projectId ?? '', [...(groups.get(it.projectId ?? '') ?? []), it]);
+    for (const g of groups.values()) {
+      const ids = new Set(g.map((i) => i.id));
+      for (const it of g) if (it.suggestedParent && !ids.has(it.suggestedParent)) delete it.suggestedParent;
+      const dated = g.filter((i) => i.due);
+      const undated = g.filter((i) => !i.due);
+      const dates = [...new Set(dated.map((i) => i.due!))];
+      const top =
+        g.length < 2 ? undefined : (g.find((i) => i.umbrella && i.type === 'need') ?? g.find((i) => i.type === 'need' && UMBRELLA.test(i.text)) ?? (dated.length === 1 && undated.length >= 2 && dated[0]!.type === 'need' ? dated[0] : undefined));
+      for (const it of g) if (it !== top) delete it.umbrella;
+      if (top) {
+        top.umbrella = true;
+        delete top.suggestedParent;
+        for (const it of g) if (it !== top && !it.suggestedParent) it.suggestedParent = top.id;
+      }
+      const due = top?.due ?? (dates.length === 1 ? dates[0]! : null);
+      if (due) for (const it of undated) it.followsDue = due;
+    }
+    const titleFor = (pid: string, d: IsoDate) => {
+      const g = groups.get(pid) ?? [];
+      const top = g.find((i) => i.umbrella);
+      const named = (top && (top.due ?? top.followsDue) === d ? top : undefined) ?? g.find((i) => i.due === d) ?? g.find((i) => i.followsDue === d);
+      return clip(named?.text ?? m.title, 40);
+    };
+    return out.map((it) => {
+      const d = it.due ?? it.followsDue;
+      if (!d || !fresh(it)) return it;
       const has = it.projectId
-        ? projectRounds(view, it.projectId).some((r) => r.due === it.due && r.status !== 'delivered' && !r.span)
-        : m.routing?.newProject?.firstRound?.due === it.due;
-      return has ? rest : { ...rest, createsRound: { due: it.due, title: clip(it.text, 40) } };
+        ? projectRounds(view, it.projectId).some((r) => r.due === d && r.status !== 'delivered' && !r.span)
+        : m.routing?.newProject?.firstRound?.due === d;
+      return has ? it : { ...it, createsRound: { due: d, title: titleFor(it.projectId ?? '', d), default: true } };
     });
   }
 
@@ -681,7 +720,7 @@ export class InboxManager {
       const q = str(r.quote);
       const quote = q && text.includes(q.slice(0, 24)) ? q : sentenceOf(itemText, text);
       const due = str(r.due);
-      items.push({ id, type: r.type === 'hyp' ? 'hyp' : 'need', text: clip(itemText, 120), due: ownDue(due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null, quote), quote, page: pageOf(quote), projectId: null });
+      items.push({ id, type: r.type === 'hyp' ? 'hyp' : 'need', text: clip(itemText, 120), due: ownDue(due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null, quote), quote, page: pageOf(quote), projectId: null, ...(r.umbrella === true ? { umbrella: true } : {}) });
       answers.push({ id, projectId: r.projectId, duplicateOf: r.duplicateOf, revises: r.revises, dueConflict: r.dueConflict });
     }
     m.summary = str(j.summary) ? clip(str(j.summary)!, 120) : null;
@@ -742,7 +781,7 @@ export class InboxManager {
         routing.candidates = [had ?? { projectId: req.projectId, reason: '你选的项目' }, ...routing.candidates.filter((c) => c.projectId !== req.projectId)];
       } else {
         updated = chosen.map((it) => {
-          const { duplicateOf: _d, conflict: _c, revNeedId: _r, createsRound: _cr, ...rest } = it;
+          const { duplicateOf: _d, conflict: _c, revNeedId: _r, createsRound: _cr, followsDue: _f, ...rest } = it;
           return { ...rest, type: it.type === 'rev' ? ('need' as const) : it.type, projectId: null };
         });
         const prev = routing.newProject;
@@ -900,6 +939,57 @@ export class InboxManager {
    * The DDL a need due `due` goes under in `projectId`: one with that due date; else, only when `create`
    * (the user confirmed 「新建截止」), a new one, shared within the batch and taken back on undo; else none.
    */
+  /**
+   * Items whose new need would end up under no deadline: no picked deadline, no date with an open or
+   * new deadline that day, no parent with one, and no current deadline in the project to fall under.
+   */
+  private missingDue(s: State, id: string, virtual: boolean, byId: Map<string, InboxItem>, req: InboxCommitReq): string[] {
+    const proposal = virtual && id.startsWith('proposal:');
+    const input = virtual && id.startsWith('input:') ? s.inputs[id.slice(6)] : null;
+    type Act = InboxCommitReq['items'][number];
+    const key = (a: Act) => ('newProject' in a.target ? '' : a.target.projectId);
+    const creates = (a: Act) => {
+      if (a.action !== 'accept') return false;
+      if (proposal) return true;
+      if (input) {
+        const x = input.extracts.find((y) => y.id === a.itemId);
+        return x?.type === 'new' || x?.type === 'hyp';
+      }
+      const it = byId.get(a.itemId)!;
+      return !it.conflict && (it.type === 'need' || it.type === 'hyp');
+    };
+    const dueOf = (a: Act): IsoDate | null => {
+      if (a.due !== undefined) return a.due;
+      if (input) return input.extracts.find((y) => y.id === a.itemId)?.due ?? null;
+      const it = byId.get(a.itemId)!;
+      return proposal ? null : (it.due ?? it.followsDue ?? null);
+    };
+    const wants = (a: Act) => a.createRound ?? (!virtual && byId.get(a.itemId)!.createsRound?.default === true);
+    const openOn = (pid: Id, d: IsoDate) => !!pid && projectRounds(s, pid).some((r) => r.due === d && r.status !== 'delivered' && !r.span && !r.removed);
+    const acts = req.items.filter(creates);
+    const willMake = new Map<string, Set<IsoDate>>();
+    const add = (k: string, d: IsoDate) => willMake.set(k, new Set([...(willMake.get(k) ?? []), d]));
+    if (req.newProject?.firstRound?.due && req.items.some((a) => a.action !== 'skip' && 'newProject' in a.target)) add('', req.newProject.firstRound.due);
+    for (const a of acts) {
+      const d = dueOf(a);
+      if (d && !a.roundId && !openOn(key(a), d) && wants(a)) add(key(a), d);
+    }
+    const own = (a: Act) => {
+      const d = dueOf(a);
+      return !!a.roundId || (!!d && (openOn(key(a), d) || !!willMake.get(key(a))?.has(d)));
+    };
+    const fromParent = (a: Act, depth: number): boolean => {
+      if (virtual || depth > 5) return false;
+      const p = a.parent !== undefined ? a.parent : (byId.get(a.itemId)!.suggestedParent ?? null);
+      if (!p) return false;
+      const pa = req.items.find((x) => x.itemId === p && key(x) === key(a));
+      if (pa) return pa.action === 'merge' ? !!(pa.mergeInto && s.needs[pa.mergeInto]?.roundId) : creates(pa) && (own(pa) || fromParent(pa, depth + 1));
+      return !!s.needs[p]?.roundId && s.needs[p]!.projectId === key(a);
+    };
+    const current = (k: string) => (k ? !!currentRound(s, k) : false) || (willMake.get(k)?.size ?? 0) > 0;
+    return acts.filter((a) => !own(a) && !fromParent(a, 0) && !current(key(a))).map((a) => a.itemId);
+  }
+
   private async roundFor(userId: Id, projectId: Id, due: IsoDate, title: string, made: Map<string, Id>, create: boolean, plan: UndoStep[]): Promise<Id | null> {
     const s = this.deps.service.view(userId);
     const hit = projectRounds(s, projectId).find((r) => r.due === due && r.status !== 'delivered' && !r.span);
@@ -947,6 +1037,16 @@ export class InboxManager {
       if (!readable.has(a.target.projectId)) throw new ApiError('NOT_A_MEMBER');
       if (virtual && a.target.projectId !== byId.get(a.itemId)!.projectId) throw new ApiError('BAD_REQUEST', { field: 'target' });
     }
+    const sv = this.deps.service.view(userId);
+    for (const a of req.items) {
+      if (a.roundTitle !== undefined && typeof a.roundTitle !== 'string') throw new ApiError('BAD_REQUEST', { field: 'roundTitle' });
+      if (a.roundId === undefined || a.action === 'skip') continue;
+      const r = typeof a.roundId === 'string' ? sv.rounds[a.roundId] : undefined;
+      if (!r || r.removed || 'newProject' in a.target || r.projectId !== a.target.projectId) throw new ApiError('BAD_REQUEST', { field: 'roundId' });
+    }
+    // Every need it makes gets a deadline (the user's rule): else nothing is written and the client asks for dates.
+    const missing = this.missingDue(sv, id, virtual, byId, req);
+    if (missing.length) throw new ApiError('NEEDS_DUE', { itemIds: missing });
 
     const plan: UndoStep[] = [];
     const made = new Map<string, Id>();
@@ -986,7 +1086,11 @@ export class InboxManager {
           needOf[a.itemId] = a.mergeInto!;
         } else {
           const needId = `n-${randomUUID()}`;
-          const roundId = a.due ? await this.roundFor(userId, p.projectId, a.due, p.title, made, a.createRound === true, plan) : null;
+          const roundId =
+            a.roundId ??
+            (a.due ? await this.roundFor(userId, p.projectId, a.due, a.roundTitle?.trim() || p.title, made, a.createRound === true, plan) : null) ??
+            currentRound(this.deps.service.view(userId), p.projectId)?.id ??
+            null;
           await this.submit(userId, { type: 'proposal.accepted', payload: { proposalId: p.id, needId, roundId } } as Command);
           plan.push({ t: 'need', needId, kind: p.kind === 'hyp' ? 'hyp' : 'ext' });
           needOf[a.itemId] = needId;
@@ -995,6 +1099,12 @@ export class InboxManager {
         projectIds.add(p.projectId);
       } else if (virtual) {
         const input = this.deps.service.view(userId).inputs[id.slice(6)]!;
+        // The deadlines it makes come first, so an undated item finds the project's current one.
+        for (const a of req.items) {
+          const x = input.extracts.find((y) => y.id === a.itemId)!;
+          const due = a.due !== undefined ? a.due : x.due;
+          if (a.action === 'accept' && (x.type === 'new' || x.type === 'hyp') && !a.roundId && due && a.createRound === true) await this.roundFor(userId, input.projectId, due, a.roundTitle?.trim() || x.text, made, true, plan);
+        }
         for (const a of req.items) {
           const x = input.extracts.find((y) => y.id === a.itemId)!;
           if (a.action === 'skip') {
@@ -1009,7 +1119,7 @@ export class InboxManager {
           } else if (x.type === 'new' || x.type === 'hyp') {
             const needId = `n-${randomUUID()}`;
             const due = a.due !== undefined ? a.due : x.due;
-            const roundId = due ? await this.roundFor(userId, input.projectId, due, x.text, made, a.createRound === true, plan) : null;
+            const roundId = a.roundId ?? (due ? await this.roundFor(userId, input.projectId, due, a.roundTitle?.trim() || x.text, made, a.createRound === true, plan) : null);
             await this.submit(userId, { type: 'extract.accepted', payload: { inputId: input.id, extractId: x.id, needId, ...(roundId ? { roundId } : {}) } } as Command);
             plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' }, { t: 'work', workId: `${input.id}:${x.id}` });
             needOf[a.itemId] = needId;
@@ -1030,9 +1140,33 @@ export class InboxManager {
           groups.set(pid, [...(groups.get(pid) ?? []), a]);
         }
         const scene: Scene = m.kind === 'mail' ? 'mail' : m.kind === 'chat' ? 'chat' : 'doc';
-        for (const [pid, acts] of groups) {
+        for (const [pid, unordered] of groups) {
           projectIds.add(pid);
           const inputId = `in-${randomUUID()}`;
+          // Parents: the one the commit gives, else the suggested one; an item of this project's group (as an
+          // extract id, or the need it merges into) or an existing need. Parents are accepted before their steps.
+          const inGroup = new Map(unordered.map((a) => [a.itemId, a]));
+          const parentOf = (a: InboxCommitReq['items'][number]): string | null => {
+            const p = a.parent !== undefined ? a.parent : (byId.get(a.itemId)!.suggestedParent ?? null);
+            if (!p || p === a.itemId) return null;
+            const pa = inGroup.get(p);
+            if (pa) return pa.action === 'merge' ? (pa.mergeInto ?? null) : pa.action === 'accept' && !byId.get(p)!.conflict ? p : null;
+            const n = this.deps.service.view(userId).needs[p];
+            return n && n.projectId === pid ? n.id : null;
+          };
+          const depth = (a: InboxCommitReq['items'][number]): number => {
+            let d = 0;
+            for (let cur: string | null = parentOf(a); cur && inGroup.has(cur) && d < 5; cur = parentOf(inGroup.get(cur)!)) d++;
+            return d;
+          };
+          const acts = [...unordered].sort((x, y) => depth(x) - depth(y));
+          // The deadlines it makes come first (one per date), so an undated item finds the project's current one.
+          for (const a of acts) {
+            const it = byId.get(a.itemId)!;
+            const d = a.due !== undefined ? a.due : (it.due ?? it.followsDue ?? null);
+            const makes = a.action === 'accept' && !it.conflict && (it.type === 'need' || it.type === 'hyp');
+            if (makes && !a.roundId && d && (a.createRound ?? it.createsRound?.default === true)) await this.roundFor(userId, pid, d, a.roundTitle?.trim() || (it.createsRound?.due === d ? it.createsRound.title : it.text), made, true, plan);
+          }
           const paraOf = (q: string | null) => (q ? (paras.find((p) => p.text === q || p.text.includes(q.slice(0, 20)))?.id ?? null) : null);
           const extracts: ExtractInput[] = acts.map((a) => {
             const it = byId.get(a.itemId)!;
@@ -1044,7 +1178,8 @@ export class InboxManager {
               text: it.text,
               paraId: paraOf(it.quote),
               ...(revises ? { needId: it.revNeedId } : {}),
-              due: a.due !== undefined ? a.due : it.due,
+              ...(creates && parentOf(a) ? { parent: parentOf(a) } : {}),
+              due: a.due !== undefined ? a.due : (it.due ?? it.followsDue ?? null),
             };
           });
           const fileKind = m.kind === 'pdf' || m.kind === 'docx' ? m.kind : 'txt';
@@ -1088,7 +1223,13 @@ export class InboxManager {
               } else await this.submit(userId, { type: 'extract.ignored', payload: { inputId, extractId: x.id } } as Command);
             } else if (x.type === 'new' || x.type === 'hyp') {
               const needId = `n-${randomUUID()}`;
-              const roundId = x.due ? await this.roundFor(userId, pid, x.due, it.text, made, a.createRound === true, plan) : null;
+              // Its deadline: the one picked, else its date's, else its parent's (else the core puts it under the current one).
+              const par = parentOf(a);
+              const parentNeed = par ? (needOf[par] ?? par) : null;
+              const roundId =
+                a.roundId ??
+                (x.due ? await this.roundFor(userId, pid, x.due, a.roundTitle?.trim() || (it.createsRound?.due === x.due ? it.createsRound.title : it.text), made, a.createRound ?? it.createsRound?.default === true, plan) : null) ??
+                (parentNeed ? (this.deps.service.view(userId).needs[parentNeed]?.roundId ?? null) : null);
               await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id, needId, ...(roundId ? { roundId } : {}) } } as Command);
               plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' }, { t: 'work', workId: `${inputId}:${x.id}` });
               needOf[a.itemId] = needId;
@@ -1115,6 +1256,14 @@ export class InboxManager {
       revised,
       undoUntil: new Date(this.deps.cfg.now().getTime() + UNDO_MS).toISOString(),
     };
+    // What B5 reports: deadlines made, and new needs left under none.
+    const after = this.deps.service.view(userId);
+    summary.createdRounds = plan.flatMap((x) => {
+      const r = x.t === 'round' ? after.rounds[x.roundId] : null;
+      return r ? [{ roundId: r.id, projectId: r.projectId, title: r.title, due: r.due }] : [];
+    });
+    const createdNeeds = new Set(plan.flatMap((x) => (x.t === 'need' ? [x.needId] : [])));
+    summary.undatedItems = Object.entries(needOf).filter(([, nid]) => createdNeeds.has(nid) && after.needs[nid] && !after.needs[nid]!.roundId).map(([item]) => item);
     doc.batch = { summary, at: this.now(), plan, needOf, seq: this.deps.service.head };
     m.status = 'committed';
     m.committed = { ...summary, at: this.now() };

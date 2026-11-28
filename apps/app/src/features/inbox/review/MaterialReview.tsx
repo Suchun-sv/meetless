@@ -5,6 +5,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
+import { useLocalSearchParams } from 'expo-router';
 import { Button, Icon, Text, TextField } from '@/components/ui';
 import { useApp, useGo } from '@/state';
 import { colors, radius, space } from '@/theme';
@@ -14,6 +15,8 @@ import { daysBetween, myProjectIds, type Id } from '@meetless/core';
 import { projectColors } from '../../home/model/mine';
 import { rerouteMaterial, type ApiFn } from '../model/api';
 import { ProjectPicker } from './ProjectPicker';
+import { DueSheet } from '../../needs/ui/DueSheet';
+import type { DuePick } from '../../needs/model/due';
 import { deadlineOf } from '../../needs/model/mobile';
 import {
   alternatives,
@@ -28,6 +31,8 @@ import {
   sameTarget,
   takeCounts,
   newRoundDates,
+  noDeadlineIds,
+  newItem,
   targetKey,
   type Decision,
   type ItemPlan,
@@ -143,7 +148,7 @@ const TYPE_KEY = { need: 'rv.t.need', hyp: 'rv.t.hyp', rev: 'rv.t.rev' } as cons
 const DONE_KEY = { accept: 'rv.done.accept', merge: 'rv.done.merge', skip: 'rv.done.skip', keep: 'rv.done.keep' } as const;
 
 /** One item as a B4 card; once decided it folds to a line that reopens on a tap. */
-function ItemCard({ p, set, busy }: { p: ItemPlan; set: (patch: Partial<ItemPlan>) => void; busy: boolean }) {
+function ItemCard({ p, set, busy, parentText }: { p: ItemPlan; set: (patch: Partial<ItemPlan>) => void; busy: boolean; parentText?: string | null }) {
   const { t, live } = useApp();
   const { fmtDay, withWeek, left } = useDates();
   const i = p.item;
@@ -170,6 +175,7 @@ function ItemCard({ p, set, busy }: { p: ItemPlan; set: (patch: Partial<ItemPlan
         <Tag label={t(TYPE_KEY[i.type])} tone={i.type === 'rev' ? 'rev' : 'plain'} />
         {dup ? <Tag tone="flag" label={t('rv.dup', { code: dup.code })} /> : null}
         {c ? <Tag tone="flag" label={t('rv.conflict')} /> : null}
+        {i.umbrella ? <Tag label={t('rv.umbrella')} /> : null}
       </View>
       <Text size="md" weight="semibold" style={{ fontSize: 16.5, lineHeight: 22 }}>
         {i.text}
@@ -227,9 +233,24 @@ function ItemCard({ p, set, busy }: { p: ItemPlan; set: (patch: Partial<ItemPlan
           </Text>
         </Pressable>
       ) : null}
+      {i.suggestedParent && parentText ? (
+        <Pressable testID="rv-parent" accessibilityRole="switch" accessibilityState={{ checked: !p.parentOff }} disabled={busy} onPress={() => set({ parentOff: !p.parentOff })} style={[styles.ptag, p.parentOff && styles.ptagOff]}>
+          <Text size="xs" color={p.parentOff ? 'textTertiary' : 'textSecondary'} tight style={p.parentOff ? { textDecorationLine: 'line-through' } : undefined} numberOfLines={1}>
+            {t('rv.under', { what: parentText })}
+          </Text>
+          <Text size="xs" color="textTertiary" tight>
+            {p.parentOff ? t('rv.underOn') : '×'}
+          </Text>
+        </Pressable>
+      ) : null}
       <Quote item={i} />
       <View style={styles.iact}>
         {!c && due !== null && i.due !== undefined ? <DateButton value={due} onChange={(d) => set({ due: d })} disabled={busy} /> : null}
+        {!c && i.followsDue && p.due === undefined ? (
+          <Text size="xs" color="textTertiary" style={{ alignSelf: 'center' }}>
+            {t('rv.follows', { d: fmtDay(i.followsDue) })}
+          </Text>
+        ) : null}
         <View style={{ flex: 1 }} />
         {c ? (
           <>
@@ -246,6 +267,21 @@ function ItemCard({ p, set, busy }: { p: ItemPlan; set: (patch: Partial<ItemPlan
             )}
           </>
         )}
+      </View>
+    </View>
+  );
+}
+
+/** 「这 N 条没有截止，不会出现在『我的』里」 with 设截止 (opens 选截止). */
+function NoDeadlineBar({ n, onSet }: { n: number; onSet: () => void }) {
+  const { t } = useApp();
+  return (
+    <View testID="rv-no-deadline" style={styles.warnBar}>
+      <View style={styles.row}>
+        <Text size="sm" style={{ flex: 1, color: colors.warning }}>
+          {t('rv.noDeadline', { n })}
+        </Text>
+        <Button testID="rv-set-deadline" size="sm" label={t('rv.setDeadline')} onPress={onSet} />
       </View>
     </View>
   );
@@ -379,23 +415,27 @@ export function MaterialReview({
   const [over, setOver] = useState<unknown>(null);
   useEffect(() => setOver(null), [material]);
   const m = reviewOf(over ?? material);
-  const { t, notify, errorText, api } = useApp();
+  const { t, notify, errorText, api, live } = useApp();
   const { fmtDay } = useDates();
   const P = useProjects();
   const fixed = fixedProject(m);
   const [plan, setPlan] = useState<ItemPlan[]>(() => initialPlan(m));
   const [form, setForm] = useState<NewProjectForm>(() => newProjectForm(m));
-  const [step, setStep] = useState<'main' | 'items' | 'pick'>('main');
+  // V4's 去处理 opens straight on B4 (?step=items).
+  const startStep = useLocalSearchParams<{ step?: string }>().step === 'items' ? 'items' : 'main';
+  const [step, setStep] = useState<'main' | 'items' | 'pick'>(startStep);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState<{ itemIds?: string[]; current: string | null } | null>(null);
   const [rerouting, setRerouting] = useState<string | null>(null);
+  /** 选截止 is open for these items; `commit` sends once a date is picked (none: just set it). */
+  const [dueAsk, setDueAsk] = useState<{ ids: string[]; commit: 'all' | 'some' | null } | null>(null);
   const sent = useRef(false);
   useEffect(() => {
     setPlan(initialPlan(m));
     setForm(newProjectForm(m));
-    setStep('main');
+    setStep(startStep);
     sent.current = false;
   }, [m.id]);
 
@@ -444,18 +484,31 @@ export function MaterialReview({
     </Text>
   ) : null;
 
-  const send = async (all: boolean) => {
+  const send = async (all: boolean, override?: { plan: ItemPlan[]; form: NewProjectForm }) => {
     if (sent.current) return;
-    const ps = all ? plan.map((p) => ({ ...p, decision: p.decision ?? defaultDecision(p.item) })) : plan;
-    const body = commitBody(ps, plan.some((p) => 'newProject' in p.target) ? form : null);
+    const base = override?.plan ?? plan;
+    const f = override?.form ?? form;
+    const ps = all ? base.map((p) => ({ ...p, decision: p.decision ?? defaultDecision(p.item) })) : base;
+    const toNewForm = ps.some((p) => 'newProject' in p.target) ? f : null;
+    // Every need gets a date when it comes in: items that would land under no deadline ask first.
+    const missing = noDeadlineIds(ps, (pid) => !!deadlineOf(live, pid as Id), toNewForm, (nid) => !!live.needs[nid]?.roundId);
+    if (missing.length) {
+      setDueAsk({ ids: missing, commit: all ? 'all' : 'some' });
+      return;
+    }
+    const body = commitBody(ps, toNewForm);
     sent.current = true;
     setBusy(true);
     try {
       const r = await commit(m.id, body);
       onCommitted({ ...r, materialId: m.id, body });
-    } catch {
+    } catch (e) {
       sent.current = false;
-      notify('error', errorText('NETWORK'));
+      if (e instanceof Error && e.message === 'NEEDS_DUE') {
+        // The server found items with no deadline (nothing written): ask for a date, for every new item without one.
+        const ids = ps.filter((p) => (p.decision ?? defaultDecision(p.item)) === 'accept' && newItem(p.item) && !p.roundId && !p.createRound).map((p) => p.item.id);
+        setDueAsk({ ids: ids.length ? ids : ps.map((p) => p.item.id), commit: all ? 'all' : 'some' });
+      } else notify('error', errorText(e instanceof Error ? e.message : 'NETWORK'));
     } finally {
       setBusy(false);
     }
@@ -480,6 +533,45 @@ export function MaterialReview({
   useHeaderBack(step === 'items' ? { label: t('rv.back'), onPress: () => setStep('main') } : step === 'pick' ? { label: t('rv.back'), onPress: () => setStep('items') } : null);
 
   const body = commitBody(plan.map((p) => ({ ...p, decision: p.decision ?? defaultDecision(p.item) })), form);
+  const noDl = noDeadlineIds(plan, (pid) => !!deadlineOf(live, pid as Id), plan.some((p) => 'newProject' in p.target) ? form : null, (nid) => !!live.needs[nid]?.roundId);
+  /** 选截止's picks onto the plan (an existing deadline, or a new date and title; a new project's first deadline). */
+  const applyPicks = (picks: Map<string, DuePick>): { plan: ItemPlan[]; form: NewProjectForm } => {
+    let f = form;
+    const ps = plan.map((p) => {
+      const pk = picks.get(p.item.id);
+      if (!pk) return p;
+      if ('newProject' in p.target) {
+        f = { ...f, due: pk.due, roundTitle: f.roundTitle || (pk.kind === 'new' ? pk.title : '') };
+        return p;
+      }
+      return pk.kind === 'round'
+        ? { ...p, roundId: pk.roundId, due: pk.due, createRound: false, roundTitle: undefined }
+        : { ...p, roundId: undefined, due: pk.due, createRound: true, roundTitle: pk.title };
+    });
+    return { plan: ps, form: f };
+  };
+  const onPicked = (picks: Map<string, DuePick>) => {
+    const next = applyPicks(picks);
+    const go = dueAsk?.commit;
+    setDueAsk(null);
+    setPlan(next.plan);
+    setForm(next.form);
+    if (go) void send(go === 'all', next);
+  };
+  const umbrella = m.items.find((x) => x.umbrella);
+  const dueSheet = (
+    <DueSheet
+      open={!!dueAsk}
+      onClose={() => setDueAsk(null)}
+      projectId={'projectId' in (plan.find((p) => dueAsk?.ids.includes(p.item.id))?.target ?? NEW) ? (plan.find((p) => dueAsk?.ids.includes(p.item.id))!.target as { projectId: string }).projectId : null}
+      items={(dueAsk?.ids ?? []).map((id) => ({ id, text: m.items.find((x) => x.id === id)?.text ?? id }))}
+      defaultTitle={umbrella?.text ?? m.items.find((x) => dueAsk?.ids.includes(x.id))?.text ?? m.title}
+      confirmLabel={dueAsk?.commit ? t('due.confirmCommit') : undefined}
+      onConfirm={onPicked}
+    />
+  );
+  const parentTextOf = (id?: string | null) => (id ? (m.items.find((x) => x.id === id)?.text ?? null) : null);
+  const noDlBar = noDl.length ? <NoDeadlineBar n={noDl.length} onSet={() => setDueAsk({ ids: noDl, commit: null })} /> : null;
   const counts = takeCounts(body);
 
   if (rerouting) {
@@ -506,6 +598,7 @@ export function MaterialReview({
     return (
       <ScrollView testID="rv-items" contentContainerStyle={styles.scroll}>
         {pickerSheet}
+        {dueSheet}
         <View style={styles.ptarget}>
           <Text size="sm" color="textSecondary">
             {t('rv.putInto')}
@@ -522,8 +615,9 @@ export function MaterialReview({
             {t('rv.count', { n: plan.length })}
           </Text>
         </View>
+        {noDlBar ? <View style={{ marginHorizontal: 16, marginBottom: 8 }}>{noDlBar}</View> : null}
         {plan.map((p) => (
-          <ItemCard key={p.item.id} p={p} busy={busy} set={(patch) => setItem(p.item.id, patch)} />
+          <ItemCard key={p.item.id} p={p} busy={busy} parentText={parentTextOf(p.item.suggestedParent)} set={(patch) => setItem(p.item.id, patch)} />
         ))}
       </ScrollView>
     );
@@ -607,6 +701,7 @@ export function MaterialReview({
           <MaterialCard m={m} />
           {aiNote}
           {pickerSheet}
+        {dueSheet}
           <Text size="sm" color="textSecondary" style={styles.splitNote}>
             {t('rv.splitNote', { n: groups.size })}
           </Text>
@@ -635,7 +730,7 @@ export function MaterialReview({
                       </Pressable>
                       {openRow === p.item.id ? (
                         <View style={{ paddingHorizontal: 8, paddingBottom: 8 }}>
-                          <ItemCard p={p} busy={busy} set={(patch) => setItem(p.item.id, patch)} />
+                          <ItemCard p={p} busy={busy} parentText={parentTextOf(p.item.suggestedParent)} set={(patch) => setItem(p.item.id, patch)} />
                         </View>
                       ) : null}
                     </View>
@@ -659,6 +754,7 @@ export function MaterialReview({
         <MaterialCard m={m} />
         {aiNote}
         {pickerSheet}
+        {dueSheet}
         <NewProjectCard
           m={m}
           form={form}
@@ -681,6 +777,7 @@ export function MaterialReview({
       {readLine}
       {aiNote}
       {pickerSheet}
+        {dueSheet}
       {menu ? (
         <View testID="rv-menu" style={[styles.alts, { marginTop: 8 }]}>
           {onReanalyze ? (
@@ -728,10 +825,14 @@ export function MaterialReview({
           {f.hyps ? <Fact text={t('rv.facts.hyps', { n: f.hyps })} /> : null}
           {f.revs ? <Fact text={t('rv.facts.revs', { n: f.revs })} /> : null}
           {f.due ? <Fact text={t('rv.facts.due', { d: fmtDay(f.due) })} /> : null}
-          {newRoundDates(plan).map((d) => (
+          {newRoundDates(plan).will.map((d) => (
+            <Fact key={`w${d}`} text={t('rv.facts.willCreate', { d: fmtDay(d) })} />
+          ))}
+          {newRoundDates(plan).wont.map((d) => (
             <Fact key={d} text={t('rv.facts.noRound', { d: fmtDay(d) })} />
           ))}
         </View>
+        {noDlBar ? <View style={{ marginBottom: 12 }}>{noDlBar}</View> : null}
         <Button testID="rv-accept-all-one" variant="primary" label={t('rv.acceptAll', { name: P.name(pid), n: plan.length })} busy={busy} onPress={() => void send(true)} style={styles.wide} />
         <Button testID="rv-one-by-one" variant="ghost" label={t('rv.oneByOne')} disabled={busy} onPress={() => setStep('items')} style={styles.wide} />
       </View>
@@ -920,6 +1021,10 @@ const styles = StyleSheet.create({
   ck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   ckOn: { backgroundColor: colors.success, borderColor: colors.success },
   skel: { height: 14, borderRadius: 7, backgroundColor: colors.surface },
+  warnBar: { gap: space[2], padding: space[3], borderRadius: 12, backgroundColor: colors.warningBg, marginHorizontal: 0 },
+  pickRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space[3], paddingVertical: 10, borderRadius: 10, backgroundColor: colors.textInverse },
+  ptag: { flexDirection: 'row', alignItems: 'center', gap: 6, alignSelf: 'flex-start', paddingHorizontal: 8, paddingVertical: 3, borderRadius: 6, backgroundColor: colors.surface, maxWidth: '100%' },
+  ptagOff: { opacity: 0.7 },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingVertical: 2 },
   switch: { width: 34, height: 20, borderRadius: 10, backgroundColor: colors.borderStrong, padding: 2, justifyContent: 'center' },
   switchOn: { backgroundColor: colors.success },

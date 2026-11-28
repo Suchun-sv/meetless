@@ -18,7 +18,13 @@ export interface InboxItem {
   conflict?: { needId: string; field: 'due'; old: IsoDate; new: IsoDate } | null;
   revNeedId?: string | null;
   /** The suggested project has no deadline on this item's date: committing with `createRound` makes one (S, 2026-11-28). */
-  createsRound?: { due: IsoDate; title: string } | null;
+  createsRound?: { due: IsoDate; title: string; /** Turn the 新建截止 switch on (2026-11-29: the project has no deadline to fall back to). */ default?: boolean } | null;
+  /** The material's overall task this item belongs under (another item's id): 「挂在 x1 下」, which the user can turn off. */
+  suggestedParent?: string | null;
+  /** No date of its own: it goes under the deadline of this date (the overall task's, or the material's only date). */
+  followsDue?: IsoDate | null;
+  /** The material's overall task (the others suggest it as parent). */
+  umbrella?: boolean;
 }
 
 export interface RoutingCandidate {
@@ -80,6 +86,12 @@ export interface CommitBody {
     conflict?: 'keep' | 'apply';
     /** Make the item's `createsRound` deadline; otherwise it goes under the current one. */
     createRound?: boolean;
+    /** The item it hangs under (its `suggestedParent`), or null when the user turned that off. */
+    parent?: string | null;
+    /** Attach to this existing deadline (picked in 选截止). */
+    roundId?: string;
+    /** The new deadline's title when the user edited it in 选截止. */
+    roundTitle?: string;
   }[];
   newProject?: { name: string; firstRound: { title: string; due: IsoDate } | null; template: string | null };
 }
@@ -93,6 +105,9 @@ export interface CommitResult {
   /** Existing needs revised by the material (S, 2026-11-28). */
   revised?: number;
   undoUntil: string;
+  /** Deadlines the commit made, and new needs that ended up under none (S2, v3 257dfef). */
+  createdRounds?: { roundId: string; projectId: string; title: string; due: IsoDate }[];
+  undatedItems?: string[];
 }
 
 /** Materials made from a project's own pending items (`input:` / `proposal:`): their items stay in that project. */

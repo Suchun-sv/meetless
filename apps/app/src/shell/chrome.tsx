@@ -30,6 +30,9 @@ interface Chrome {
   setActions: (owner: number, a: HeaderAction[]) => void;
   clearActions: (owner: number) => void;
   bottomInset: number;
+  /** A screen's own bottom bar replaces the tab bar (需求's batch edit). */
+  tabsHidden: boolean;
+  setTabsHidden: (owner: number, hidden: boolean) => void;
 }
 
 const Ctx = createContext<Chrome | null>(null);
@@ -37,6 +40,7 @@ const Ctx = createContext<Chrome | null>(null);
 export function ChromeProvider({ children }: { children: ReactNode }) {
   const [state, setState] = useState<{ owner: number; actions: HeaderAction[] }>({ owner: 0, actions: [] });
   const [backState, setBackState] = useState<{ owner: number; back: HeaderBack | null }>({ owner: 0, back: null });
+  const [tabs, setTabs] = useState<{ owner: number; hidden: boolean }>({ owner: 0, hidden: false });
   const actions = state.actions;
   const back = backState.back;
   const value = useMemo<Chrome>(
@@ -49,8 +53,10 @@ export function ChromeProvider({ children }: { children: ReactNode }) {
       clearActions: (owner) => setState((s) => (s.owner === owner ? { owner: 0, actions: [] } : s)),
       // The ask bar and the tab bar sit in the layout flow below the content, so nothing is covered.
       bottomInset: 0,
+      tabsHidden: tabs.hidden,
+      setTabsHidden: (owner, hidden) => setTabs((cur) => (hidden ? { owner, hidden } : cur.owner === owner ? { owner: 0, hidden: false } : cur)),
     }),
-    [actions, back],
+    [actions, back, tabs.hidden],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -117,4 +123,23 @@ export function useHeaderBack(back: HeaderBack | null): void {
 
 export function useHeaderBackOverride(): HeaderBack | null {
   return useContext(Ctx)?.back ?? null;
+}
+
+/** Hides the phone tab bar while the calling screen is focused and `hidden` holds (its own bar takes the place). */
+export function useHideTabBar(hidden: boolean): void {
+  const { setTabsHidden } = useChrome();
+  const owner = useRef(0);
+  if (owner.current === 0) owner.current = nextOwner++;
+  useFocusEffect(
+    useCallback(() => {
+      const id = owner.current;
+      setTabsHidden(id, hidden);
+      return () => setTabsHidden(id, false);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [hidden]),
+  );
+}
+
+export function useTabsHidden(): boolean {
+  return useContext(Ctx)?.tabsHidden ?? false;
 }

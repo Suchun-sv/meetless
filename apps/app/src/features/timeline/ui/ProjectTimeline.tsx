@@ -5,6 +5,7 @@ import { useApp } from '@/state';
 import { colors, space } from '@/theme';
 import { eventsFor, type Tick } from '../model/events';
 import { projectTimeline } from '../model/layout';
+import { Stripes } from '../../home/ui/mine/parts';
 import { Axis, EventBar, OutLabel, styles as ts, TickDetail, TickRow, TodayLine, TrackScroll, useWidth } from './Track';
 
 /**
@@ -40,7 +41,8 @@ export function ProjectTimeline({ projectId, selected = null, onSelect, events }
               {lane.map((b) => {
                 const r = b.item;
                 const on = selected === r.n;
-                const look = r.status === 'current' ? styles.cur : r.status === 'delivered' ? styles.done : styles.plan;
+                // A span is a striped bar across start to due, never a deadline look.
+                const look = r.span ? styles.span : r.status === 'current' ? styles.cur : r.status === 'delivered' ? styles.done : styles.plan;
                 return (
                   <View key={b.key}>
                     <Pressable
@@ -49,6 +51,7 @@ export function ProjectTimeline({ projectId, selected = null, onSelect, events }
                       onPress={() => onSelect?.(on ? null : r.n)}
                       style={[ts.bar, look, { left: b.left, width: b.width }, on && styles.on]}
                     >
+                      {r.span ? <Stripes style={{ borderRadius: 4 }} /> : null}
                     </Pressable>
                     <OutLabel b={b} />
                   </View>
@@ -71,6 +74,7 @@ const styles = StyleSheet.create({
   cadence: { backgroundColor: colors.bg, borderWidth: 1.5, borderColor: colors.textSecondary },
   cur: { backgroundColor: colors.text },
   done: { backgroundColor: colors.selected },
+  span: { backgroundColor: 'transparent', borderColor: colors.borderStrong, overflow: 'hidden' },
   plan: { backgroundColor: 'transparent', borderStyle: 'dashed', borderColor: colors.borderStrong },
   on: { borderWidth: 2, borderColor: colors.text },
 });

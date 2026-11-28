@@ -43,6 +43,7 @@ export const NAMESPACE_OWNERS: Readonly<Record<string, Owner>> = {
   cc: 'U1',
   inb: 'U3',
   del: 'U3',
+  v4: 'U3',
   // Expo A4 (search, settings)
   search: 'base',
   set: 'base',
@@ -90,6 +91,7 @@ export const NAMESPACE_OWNERS: Readonly<Record<string, Owner>> = {
   cfm: 'U2',
   rv: 'U2',
   nd: 'U2',
+  due: 'U2',
   // U3 (inputs and artifacts)
   in: 'U3',
   af: 'U3',

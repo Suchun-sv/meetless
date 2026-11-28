@@ -78,6 +78,7 @@ export const API_ROUTES = {
   'inbox.purge': { method: 'DELETE', path: '/v1/inbox-trash/:materialId', auth: 'user', from: ['app'] },
   'need.delete': { method: 'POST', path: '/v1/projects/:projectId/needs/:needId/delete', auth: 'user', from: ['app'] },
   'need.restore': { method: 'POST', path: '/v1/projects/:projectId/needs/:needId/restore', auth: 'user', from: ['app'] },
+  'need.create': { method: 'POST', path: '/v1/projects/:projectId/needs', auth: 'user', from: ['app'] },
   'needs.deleted': { method: 'GET', path: '/v1/projects/:projectId/deleted-needs', auth: 'user', from: ['app'] },
   'inbox.reroute': { method: 'POST', path: '/v1/inbox/:materialId/reroute', auth: 'user', from: ['app'] },
   'inbox.settings': { method: 'GET', path: '/v1/inbox-settings', auth: 'user', from: ['app'] },

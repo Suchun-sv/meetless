@@ -36,7 +36,7 @@ Work fast: a few tool calls at most.
 Answer with one JSON object and nothing else:
 {"summary":"<one Chinese sentence, at most 80 characters>",
  "items":[{"type":"need"|"hyp"|"rev","text":"<the work item, Chinese, short>","due":"YYYY-MM-DD"|null,"quote":"<the exact sentence of the material it comes from>",
-           "projectId":"<project id>"|null,"duplicateOf":"<need code>"|null,"revises":"<need code>"|null,"dueConflict":"<need code>"|null}],
+           "projectId":"<project id>"|null,"duplicateOf":"<need code>"|null,"revises":"<need code>"|null,"dueConflict":"<need code>"|null,"umbrella":true|false}],
  "candidates":[{"projectId":"<id>","reason":"<one short Chinese sentence>","bold":["<keyword or need code in the reason>"]}],
  "newProject":null|{"name":"<short Chinese name>","reason":"<one Chinese sentence>","firstRound":{"title":"<deadline title>","due":"YYYY-MM-DD"|null,"quote":"<sentence>"|null}}}
 Rules:
@@ -44,6 +44,7 @@ Rules:
 - due: only when the item's own sentence names a date or deadline (resolve relative dates against today); otherwise null.
 - quote: copy the sentence from the material exactly.
 - candidates: best first, at most 3, only clearly matching projects. newProject only when none fits (then candidates is [] and every projectId is null).
+- umbrella: true for the one item that is the overall task the other items are steps of (at most one); false otherwise.
 - duplicateOf: same work as an existing need of that project. revises: changes an existing need. dueConflict: same work, different deadline.
 - Never invent ids or codes. No dot symbols in text.`;
 

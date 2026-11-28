@@ -10,7 +10,8 @@ import { colors, radius, space, useLayout } from '@/theme';
 import { ToolRow } from '../chat/cc/CcPanel';
 import { toolLine } from '../chat/cc/model';
 import { Icon, type IconName } from '../chat/ui/icons';
-import { commitMaterial, removeMaterial, retryMaterial, undoMaterial, type ApiFn, type InboxMaterial, type InboxStep } from './model/api';
+import { commitMaterial, removeMaterial, retryMaterial, undoMaterial, type ApiFn, type CommitResult, type InboxMaterial, type InboxStep } from './model/api';
+import { commitToast } from './model/commitToast';
 import { inboxChanged, useInboxWatchApi, useViewingMaterial, watchMaterial } from './model/watch';
 import { showDoneToast } from './model/toast';
 import { useMaterial } from './model/useInbox';
@@ -209,7 +210,7 @@ function Analyzing({ m }: { m: InboxMaterial }) {
  * B5's toast.
  */
 export function MaterialScreen() {
-  const { t, live, api } = useApp();
+  const { t, live, api, fmtDay } = useApp();
   const router = useRouter();
   const { phone } = useLayout();
   const { materialId } = useLocalSearchParams<{ materialId: string }>();
@@ -229,12 +230,8 @@ export function MaterialScreen() {
     return () => clearInterval(t1);
   }, [m?.status]);
 
-  const committed = (r: { projectIds: string[]; created: number; merged: number; changedDue: number; revised?: number }) => {
-    const name = (pid: string) => noDots(live.projects[pid]?.name ?? '');
-    const n = r.created + r.merged + (r.revised ?? 0);
-    const where = r.projectIds.length > 1 ? t('inb.toastProjects', { n, p: r.projectIds.length }) : t('inb.toastOne', { n, p: name(r.projectIds[0] ?? '') });
-    const text = r.changedDue > 0 ? t('inb.toastDue', { what: where, d: r.changedDue }) : where;
-    showDoneToast({ materialId: id, text, projectIds: r.projectIds });
+  const committed = (r: CommitResult) => {
+    showDoneToast(commitToast(t, live, fmtDay, id, r));
     inboxChanged();
     if (router.canGoBack()) router.back();
     else router.replace('/inbox' as Href);

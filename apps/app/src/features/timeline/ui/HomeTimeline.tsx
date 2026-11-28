@@ -5,6 +5,7 @@ import { useApp, useGo } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { eventsFor, type Tick } from '../model/events';
 import { homeTimeline, type ProjectTone } from '../model/layout';
+import { Stripes } from '../../home/ui/mine/parts';
 import { Axis, EventBar, OutLabel, styles as ts, TickDetail, TickRow, TodayLine, TrackScroll, useWidth } from './Track';
 
 const toneColor = (n: ProjectTone) => colors.avatar[n - 1]!;
@@ -72,9 +73,10 @@ export function HomeTimeline() {
                     accessibilityRole="button"
                     accessibilityLabel={b.label}
                     onPress={() => go({ view: 'deliveries', projectId: b.item.projectId, round: b.item.round.n })}
-                    style={[ts.bar, { left: b.left, width: b.width, borderColor: toneColor(b.item.tone) }]}
+                    style={[ts.bar, { left: b.left, width: b.width, borderColor: b.item.round.span ? colors.borderStrong : toneColor(b.item.tone) }]}
                   >
-                    <Fill tone={b.item.tone} />
+                    {/* A span is striped (no project colour, no urgency), as on 我的. */}
+                    {b.item.round.span ? <Stripes style={{ borderRadius: 4 }} /> : <Fill tone={b.item.tone} />}
                   </Pressable>
                   <OutLabel b={b} />
                 </View>

@@ -6,7 +6,7 @@ import { rolesOf, SEP, type Id } from '@meetless/core';
 import { addableUsers, addMemberCommands, canCreateRole, inviteStatus, memberRows, roleCommands, routeErrorText } from '@renderer/setup/model';
 import { Avatar, Button, Screen, Text, TextField } from '@/components/ui';
 import { useApp, useProjectId } from '@/state';
-import { colors, radius, space } from '@/theme';
+import { colors, radius, space, useLayout } from '@/theme';
 import { Chips, H2 } from './fields';
 
 /**
@@ -15,6 +15,8 @@ import { Chips, H2 } from './fields';
  */
 export function MembersScreen() {
   const { live, me, t, submit } = useApp();
+  // Phones: the shell's large title already names the page.
+  const { phone } = useLayout();
   const projectId = useProjectId();
   const [pickUser, setPickUser] = useState('');
   const [pickRole, setPickRole] = useState('');
@@ -53,7 +55,7 @@ export function MembersScreen() {
   const run = (cmds: ReturnType<typeof roleCommands.assign>) => cmds.forEach((cmd) => void submit(cmd.type, cmd.payload));
 
   return (
-    <Screen title={t('pj.members')}>
+    <Screen title={phone ? undefined : t('pj.members')}>
       <View style={{ gap: space[2] }} testID="page-members">
         {rows.map((row) => (
           <View key={row.userId} style={styles.row} testID="member">

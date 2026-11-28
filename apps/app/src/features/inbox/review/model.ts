@@ -27,6 +27,11 @@ export interface ItemPlan {
   decision: Decision;
   /** B4's 「新建截止」 switch (off unless turned on). */
   createRound?: boolean;
+  /** The user turned off 「挂在 x1 下」. */
+  parentOff?: boolean;
+  /** Picked in 选截止: an existing deadline, or the new deadline's title. */
+  roundId?: string;
+  roundTitle?: string;
 }
 
 export interface NewProjectForm {
@@ -53,7 +58,13 @@ export function initialPlan(m: InboxMaterial): ItemPlan[] {
   // No routing yet (an older or partial material): its own first project, else the new project.
   const own = m.projectIds?.[0];
   const first: Target = sug ? { projectId: sug.projectId } : !m.routing?.newProject && own ? { projectId: own } : NEW;
-  return m.items.map((item) => ({ item, target: item.projectId ? { projectId: item.projectId } : item.projectId === null && m.routing?.newProject ? NEW : first, decision: null }));
+  return m.items.map((item) => ({
+    item,
+    target: item.projectId ? { projectId: item.projectId } : item.projectId === null && m.routing?.newProject ? NEW : first,
+    decision: null,
+    // The server asks for the new deadline by default when the project has none to fall back to.
+    createRound: !!item.createsRound?.default && newItem(item),
+  }));
 }
 
 /** B6 when the items go to more than one place; B7 when everything goes to a new project; else B3. */
@@ -163,7 +174,12 @@ export function commitBody(plan: readonly ItemPlan[], form: NewProjectForm | nul
       ...(p.item.conflict ? { conflict: d === 'keep' ? ('keep' as const) : ('apply' as const) } : {}),
       // A new deadline only when asked for: the switch, or a date picked by hand (an explicit choice).
       // Only new items: a revision or a merge changes an existing need, so S ignores createRound there (v3 59a65dc).
-      ...('projectId' in p.target && p.item.createsRound && p.item.type !== 'rev' && !p.item.duplicateOf && (p.createRound || p.due !== undefined) ? { createRound: true } : {}),
+      // createRound absent means the server's default (on when createsRound.default): send it explicitly either way.
+      ...('projectId' in p.target && newItem(p.item) && (p.item.createsRound || p.due || p.roundId) ? { createRound: !!p.createRound && !p.roundId } : {}),
+      // parent absent means suggestedParent; null when the user turned 「挂在 … 下」 off.
+      ...(p.item.suggestedParent && p.parentOff ? { parent: null } : {}),
+      ...(p.roundId ? { roundId: p.roundId } : {}),
+      ...(p.roundTitle ? { roundTitle: p.roundTitle } : {}),
     };
   });
   const toNew = items.some((i) => 'newProject' in i.target && i.action !== 'skip');
@@ -174,8 +190,48 @@ export function commitBody(plan: readonly ItemPlan[], form: NewProjectForm | nul
 }
 
 /** The dates that would need a new deadline in an existing project (one-tap accept leaves them under the current deadline). */
-export function newRoundDates(plan: readonly ItemPlan[]): IsoDate[] {
-  return [...new Set(plan.filter((p) => 'projectId' in p.target && p.item.createsRound && p.item.type !== 'rev' && !p.item.duplicateOf && !p.createRound).map((p) => p.item.createsRound!.due))].sort();
+export function newRoundDates(plan: readonly ItemPlan[]): { will: IsoDate[]; wont: IsoDate[] } {
+  const rows = plan.filter((p) => 'projectId' in p.target && p.item.createsRound && newItem(p.item));
+  const uniq = (xs: IsoDate[]) => [...new Set(xs)].sort();
+  return { will: uniq(rows.filter((p) => p.createRound).map((p) => p.item.createsRound!.due)), wont: uniq(rows.filter((p) => !p.createRound).map((p) => p.item.createsRound!.due)) };
+}
+
+/** A new item (not a revision, not a duplicate): only these can make a deadline. */
+export function newItem(i: InboxItem): boolean {
+  return i.type !== 'rev' && !i.duplicateOf;
+}
+
+/**
+ * Items that would end up under no deadline: taken (not skipped or merged), in a project with no
+ * deadline of its own and no new one asked for, or in a new project with no first deadline. They
+ * do not show in 我的, so B3/B4 warn with 「设截止」.
+ */
+export function noDeadlineIds(
+  plan: readonly ItemPlan[],
+  hasDeadline: (projectId: string) => boolean,
+  form: NewProjectForm | null,
+  needHasDeadline: (needId: string) => boolean = () => false,
+): string[] {
+  const own = (p: ItemPlan): boolean => {
+    if ('newProject' in p.target) return !!form?.due;
+    return !!p.roundId || hasDeadline(p.target.projectId) || !!(p.createRound && (p.item.createsRound || p.due));
+  };
+  const byId = new Map(plan.map((p) => [p.item.id, p]));
+  // The server lets a child inherit its parent's deadline (an item of this material, or an existing need).
+  const covered = (p: ItemPlan, depth = 0): boolean => {
+    if (own(p)) return true;
+    const parent = p.parentOff ? null : p.item.suggestedParent;
+    if (!parent || depth > 5) return false;
+    const pp = byId.get(parent);
+    return pp ? covered(pp, depth + 1) : needHasDeadline(parent);
+  };
+  return plan
+    .filter((p) => {
+      const d = p.decision ?? defaultDecision(p.item);
+      if (d === 'skip' || d === 'merge' || p.item.conflict || p.item.type === 'rev') return false;
+      return !covered(p);
+    })
+    .map((p) => p.item.id);
 }
 
 /** How many items the commit actually takes (not skipped), and into how many places. */

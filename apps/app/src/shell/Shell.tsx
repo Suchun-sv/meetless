@@ -7,6 +7,7 @@ import { Notices } from '@/components/ui';
 import { ChatDock } from '@/slots/ChatDock';
 import { ReminderSync } from '@/features/reminders/ui/sync';
 import { InboxDoneBar } from '@/features/inbox/ui/DoneBar';
+import { useTabsHidden } from './chrome';
 import { PhoneHeader, phoneHeaderKind } from './PhoneHeader';
 import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
@@ -19,6 +20,7 @@ export function Shell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const params = useGlobalSearchParams();
+  const tabsHidden = useTabsHidden();
   // The wide 看板 (/p/:pid) has no phone segment: phones open the project on 需求, keeping the query
   // (?ask=1). Replaced in an effect: returning a <Redirect> here unmounts the stack and lands on /.
   const bare = phone ? /^\/p\/([^/]+)\/?$/.exec(path)?.[1] : undefined;
@@ -59,7 +61,7 @@ export function Shell({ children }: { children: ReactNode }) {
       <View style={styles.content}>{children}</View>
       {/* 「《…》分析完了」 shows on every page once: ChatDock and B1 mount it themselves, the rest get it here. */}
       {kind === 'mine' || kind === 'project' ? <ChatDock /> : kind === 'inbox' ? null : <InboxDoneBar />}
-      <TabBar />
+      {!tabsHidden && <TabBar />}
       <Notices bottom={56} />
     </View>
   );

@@ -42,9 +42,10 @@ export function stageText(t: Translator['t'], c: Pick<InboxCard, 'stage' | 'prog
 /**
  * One material on B1: type icon (violet for an Agent proposal), title, source and time, then one
  * status line by state, the projects it goes to, and amber tags for duplicates and conflicts.
- * `highlight` is B5's green outline on the material just committed.
+ * `highlight` is B5's green outline on the material just committed. `onMore` puts a 「⋯」 at the right
+ * (in place of the chevron) that opens the same menu as a long press: the entry that always shows.
  */
-export function MaterialCard({ c, onPress, onLongPress, onRetry, highlight }: { c: InboxCard; onPress?: () => void; onLongPress?: () => void; onRetry?: () => void; highlight?: boolean }) {
+export function MaterialCard({ c, onPress, onLongPress, onMore, onRetry, highlight }: { c: InboxCard; onPress?: () => void; onLongPress?: () => void; onMore?: () => void; onRetry?: () => void; highlight?: boolean }) {
   const { t, live, fmtDay, fmtClock } = useApp();
   const proposal = c.kind === 'proposal';
   const myProjects = Object.values(live.projects).length;
@@ -141,7 +142,11 @@ export function MaterialCard({ c, onPress, onLongPress, onRetry, highlight }: { 
           </View>
         )}
       </View>
-      {c.status !== 'empty' && c.status !== 'failed' && (
+      {onMore ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={t('del.more')} onPress={onMore} hitSlop={10} style={({ pressed }) => [styles.more, pressed && styles.morePressed]} testID="card-more">
+          <Icon name="more" size={20} color={colors.textSecondary} />
+        </Pressable>
+      ) : c.status !== 'empty' && c.status !== 'failed' && (
         <View style={styles.chev}>
           <Icon name="right" size={18} />
         </View>
@@ -165,4 +170,6 @@ const styles = StyleSheet.create({
   shrink: { flexShrink: 1 },
   warn: { backgroundColor: tones.warning.bg, borderRadius: radius.md, paddingHorizontal: space[2], paddingVertical: 3 },
   chev: { justifyContent: 'center' },
+  more: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', marginTop: -6, marginRight: -6 },
+  morePressed: { backgroundColor: colors.hover },
 });

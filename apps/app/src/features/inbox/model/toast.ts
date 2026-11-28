@@ -6,6 +6,8 @@ export interface DoneToast {
   text: string;
   projectIds: string[];
   at: number;
+  /** Items the commit left under no deadline: the amber 「这 N 条没有截止」 line and 「设截止」. */
+  undated?: { n: number; projectId: string };
   /** Replaces 撤销 / 去看看 (delete toasts: 撤销 = restore, or 重做 after a swipe undo). */
   action?: { label: string; run: () => void | Promise<void> };
 }

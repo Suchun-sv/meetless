@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { ApiName, DeletedNeedCard } from '@meetless/api';
-import type { DeletedNeed, Id, Need } from '@meetless/core';
+import { clip, projectRounds, type DeletedNeed, type Id, type Need } from '@meetless/core';
 import type { Command } from '../service';
 import { ApiError, type ApiDeps, type Handler } from './frame';
 import { reqString } from './fields';
@@ -18,6 +18,53 @@ const restoreUntil = (d: DeletedNeed) => new Date(Date.parse(d.deleted.at) + RES
  * core does not know the field apply it as a status change to 不做 / 搁置 and back.
  */
 export const NEED_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
+  'need.create': async ({ p, req, deps }) => {
+    const projectId = reqString(req.projectId, 'projectId');
+    const title = reqString(req.title, 'title');
+    deps.service.requireMember(p.userId, projectId);
+    const v = deps.service.view(p.userId);
+    const today = deps.cfg.now().toISOString().slice(0, 10);
+    let roundId: Id | null = null;
+    let createdRound: { roundId: Id; title: string; due: string } | null = null;
+    if (req.roundId) {
+      const r = v.rounds[req.roundId];
+      if (!r || r.removed || r.projectId !== projectId) throw new ApiError('BAD_REQUEST', { field: 'roundId' });
+      roundId = r.id;
+    } else if (req.due) {
+      if (typeof req.due !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(req.due)) throw new ApiError('BAD_REQUEST', { field: 'due' });
+      const hit = projectRounds(v, projectId).find((r) => r.due === req.due && r.status !== 'delivered' && !r.span);
+      roundId = hit?.id ?? null;
+    } else if (req.parentId) {
+      roundId = v.needs[req.parentId]?.roundId ?? null;
+    }
+    if (!roundId && !req.due) throw new ApiError('NEEDS_DUE', { field: 'due' });
+    if (!roundId) {
+      const id = `rnd-${randomUUID()}`;
+      const rt = clip((typeof req.roundTitle === 'string' && req.roundTitle.trim()) || title, 40);
+      await deps.service.submit(p.userId, { id: `ev-${randomUUID()}`, type: 'round.created', payload: { roundId: id, projectId, title: rt, kind: 'hard', start: today < req.due! ? today : req.due!, due: req.due! } } as Command);
+      roundId = id;
+      createdRound = { roundId: id, title: rt, due: req.due! };
+    }
+    const needId = typeof req.needId === 'string' && req.needId ? req.needId : `n-${randomUUID()}`;
+    const payload: Record<string, unknown> = {
+      needId,
+      projectId,
+      kind: req.kind,
+      title,
+      roundId,
+      source: req.source ?? { src: 'doc', date: today, quote: title, ref: '新需求' },
+    };
+    for (const f of ['parentId', 'ownerId', 'requester', 'accept', 'expect', 'verify', 'private'] as const) if (req[f] !== undefined) payload[f] = req[f];
+    try {
+      await deps.service.submit(p.userId, { id: `ev-${randomUUID()}`, type: 'need.created', payload } as Command);
+    } catch (e) {
+      // The deadline made for it goes again.
+      if (createdRound) await deps.service.submit(p.userId, { id: `ev-${randomUUID()}`, type: 'round.updated', payload: { roundId: createdRound.roundId, removed: true } } as Command).catch(() => undefined);
+      throw e;
+    }
+    return { needId, roundId, createdRound };
+  },
+
   'need.delete': async ({ p, req, deps }) => {
     const projectId = reqString(req.projectId, 'projectId');
     const needId = reqString(req.needId, 'needId');

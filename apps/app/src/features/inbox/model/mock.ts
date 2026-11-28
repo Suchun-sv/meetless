@@ -48,6 +48,12 @@ function seedStore() {
   for (const m of [
     material({ id: 'm-mail', kind: 'mail', title: '陈老师：RE: TODS 扩展版和 Tutorial', source: '邮件', addedAt: ago(90), status: 'ready', counts: { items: 5, projects: 2, duplicates: 1, conflicts: 0 }, projectIds: [a, b], items, summary: '陈老师希望 TODS 扩展版补相关工作，Tutorial 讲义 12月10日 前交初稿。', routing: { candidates: [{ projectId: a, reason: 'TODS 扩展版是这篇论文的期刊版' }, { projectId: b, reason: 'Tutorial 讲义和这个项目的交付有关' }] } }),
     material({ id: 'proposal:mock', kind: 'proposal', title: 'Agent 提议：VLDB 投稿 N6 改成 12 页以内', source: '项目 Agent', addedAt: ago(60 * 14), status: 'ready', counts: { items: 1, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], items: [{ id: 'pr1', type: 'rev', text: 'N6 改成 12 页以内', projectId: a }], routing: { candidates: [{ projectId: a, reason: '项目 Agent 在这个项目里提的' }] } }),
+    // V4: goes in with one tap, but its needs have no date, so 放进 asks for a deadline first.
+    material({ id: 'm-mia', kind: 'docx', title: 'Mia：消融实验建议.docx', source: 'file', addedAt: ago(70), status: 'ready', counts: { items: 3, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], items: [
+      { id: 'q1', type: 'need', text: '补一组去掉缓存层的消融实验', projectId: a },
+      { id: 'q2', type: 'need', text: '消融结果画成一张对比图', projectId: a },
+      { id: 'q3', type: 'hyp', text: '缓存层贡献了一半以上的提速', projectId: a },
+    ], routing: { candidates: [{ projectId: a, reason: '消融实验是这篇论文的实验部分' }] } }),
     material({ id: 'm-chat', kind: 'chat', title: '微信：和李同学的聊天', source: '12 条消息', addedAt: ago(2), status: 'analyzing', stage: 'extracting', progress: null }),
     material({ id: 'm-pdf', kind: 'pdf', title: '作业4_批改要求.pdf', source: 'PDF 6 页', addedAt: ago(60 * 20), status: 'committed', counts: { items: 3, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], committed: { projectIds: [a], count: 3 }, items: [
       // `needId`: the need each item became, as the server sends it on a committed material.
@@ -209,9 +215,29 @@ export const mockInbox = {
       }
       case 'inbox.commit': {
         if (!m) throw new Error('NOT_FOUND');
+        // Every new need must have a deadline: like the server, 422 NEEDS_DUE for the ones without.
+        const acts = (input.items ?? []) as { itemId: string; action: string; due?: string | null; roundId?: string }[];
+        const missing = acts
+          .filter((a) => a.action === 'accept' && !a.due && !a.roundId)
+          .filter((a) => {
+            const it = m.items.find((x) => x.id === a.itemId);
+            return !!it && (it.type === 'need' || it.type === 'hyp') && !it.due && !it.conflict;
+          })
+          .map((a) => a.itemId);
+        if (missing.length) throw Object.assign(new Error('NEEDS_DUE'), { code: 'NEEDS_DUE', details: { itemIds: missing } });
+        const dues = [...new Set(acts.map((a) => a.due).filter((d): d is string => !!d))];
         const pids = real(m.projectIds.length ? m.projectIds : ['@P0']);
         bump(m, { status: 'committed', committed: { projectIds: pids, count: m.counts.items || m.items.length } });
-        return { batchId: `b-${Date.now()}`, projectIds: pids, created: m.counts.items || m.items.length, merged: 0, changedDue: 1, undoUntil: new Date(Date.now() + 7 * 864e5).toISOString() } satisfies CommitResult as T;
+        return {
+          batchId: `b-${Date.now()}`,
+          projectIds: pids,
+          created: m.counts.items || m.items.length,
+          merged: 0,
+          changedDue: 0,
+          undoUntil: new Date(Date.now() + 7 * 864e5).toISOString(),
+          createdRounds: dues.map((due, i) => ({ roundId: `r-new-${i}`, projectId: pids[0]!, title: m.title, due })),
+          undatedItems: [],
+        } satisfies CommitResult as T;
       }
       case 'inbox.undo':
         if (m) bump(m, { status: 'ready', committed: undefined });

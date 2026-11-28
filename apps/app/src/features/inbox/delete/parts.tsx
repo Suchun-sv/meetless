@@ -1,5 +1,5 @@
 import { useRef, type ReactNode } from 'react';
-import { Modal, Pressable, StyleSheet, View } from 'react-native';
+import { Modal, Platform, Pressable, StyleSheet, View } from 'react-native';
 import Swipeable from 'react-native-gesture-handler/ReanimatedSwipeable';
 import { Sheet, Text } from '@/components/ui';
 import { useApp } from '@/state';
@@ -8,6 +8,18 @@ import { Icon, type IconName } from '../../chat/ui/icons';
 
 /** iOS red for delete buttons and delete text (decision 1); not the deadline red. */
 export const RED: string = colors.destructive;
+
+/*
+ * iOS Safari: a long press on a card would select text or open the callout (and cancel the press),
+ * and a sideways drag would be taken as the page's own pan. Cards opt out of both; vertical
+ * scrolling stays with the browser.
+ */
+if (Platform.OS === 'web' && typeof document !== 'undefined' && !document.getElementById('ml-swipe-css')) {
+  const el = document.createElement('style');
+  el.id = 'ml-swipe-css';
+  el.textContent = '[data-testid="inbox-card"],[data-testid="trash-row"]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none;touch-action:pan-y}';
+  document.head.appendChild(el);
+}
 
 export interface ConfirmSpec {
   title: string;

@@ -107,7 +107,8 @@ export function projectTimeline(s: State, t: Translator['t'], locale: string, pr
   if (rounds.length === 0) return null;
   const range = { s: Math.min(...rounds.map((r) => ms(r.start)), ms(today) - 3 * DAY), e: Math.max(...rounds.map((r) => ms(r.due)), ms(today)) + 4 * DAY };
   const l = layout(rounds, range, avail, 800, today, locale, t('tl.today'), { key: (r) => r.id, start: (r) => r.start, due: (r) => r.due, label: (r) => roundLabel(t, r) });
-  const milestones = rounds.map((r) => ({ key: r.id, x: l.px(r.due), kind: r.kind, status: r.status, title: roundLabel(t, r) }));
+  // A span (a trip, a block of days) has no deadline diamond.
+  const milestones = rounds.filter((r) => !r.span).map((r) => ({ key: r.id, x: l.px(r.due), kind: r.kind, status: r.status, title: roundLabel(t, r) }));
   return { ...l, milestones };
 }
 

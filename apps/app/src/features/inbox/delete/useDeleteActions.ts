@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { noDots } from '@meetless/core';
 import { useApp } from '@/state';
-import { clearProcessed, commitMaterial, removeMaterial, removeMaterials, restoreMaterial, undoMaterial, type ApiFn, type InboxCard } from '../model/api';
+import { clearProcessed, removeMaterial, removeMaterials, restoreMaterial, retryMaterial, undoMaterial, type ApiFn, type InboxCard } from '../model/api';
 import { showDoneToast } from '../model/toast';
 import { inboxChanged } from '../model/watch';
 import type { ConfirmSpec, SwipeAction, MenuRow } from './parts';
@@ -14,8 +14,15 @@ export const isLocalItem = (c: InboxCard) => c.id.startsWith('input:') || c.id.s
  * sheet's materials (D4), and the actions for swipe rows, long-press menus and batch edit. Each
  * delete ends with a toast whose 撤销 restores from 最近删除; a swipe undo offers 重做.
  */
-export function useDeleteActions(open: (c: InboxCard) => void, look: (c: InboxCard) => void) {
-  const { t, api, notify, errorText } = useApp();
+export function useDeleteActions(
+  open: (c: InboxCard) => void,
+  look: (c: InboxCard) => void,
+  /** V4's 放进 (as suggested, asking for deadlines when needed): 全部接受 and 重做 go through it. */
+  place: (cs: InboxCard[]) => Promise<void>,
+  /** 改放到其他项目: the project picker. */
+  move: (c: InboxCard) => void,
+) {
+  const { t, live, api, notify, errorText } = useApp();
   const call = api as unknown as ApiFn;
   const [confirm, setConfirm] = useState<ConfirmSpec | null>(null);
   const [removing, setRemoving] = useState<InboxCard[] | null>(null);
@@ -62,7 +69,7 @@ export function useDeleteActions(open: (c: InboxCard) => void, look: (c: InboxCa
 
   /** D3: 删除这份材料？ (or N 份), with the not-restorable warning for project items. */
   const askDelete = useCallback(
-    (cs: InboxCard[]) => {
+    (cs: InboxCard[], onDone?: () => void) => {
       const items = cs.reduce((n, c) => n + c.counts.items, 0);
       const local = cs.some(isLocalItem);
       setConfirm({
@@ -70,7 +77,7 @@ export function useDeleteActions(open: (c: InboxCard) => void, look: (c: InboxCa
         lines: [t('del.askBody', { n: items }), local ? '' : t('del.keep30')].filter(Boolean),
         ...(local ? { warn: t('del.localWarn') } : {}),
         confirm: t('del.delete'),
-        onConfirm: () => removeNow(cs),
+        onConfirm: () => removeNow(cs).then(onDone),
       });
     },
     [t, removeNow],
@@ -92,21 +99,18 @@ export function useDeleteActions(open: (c: InboxCard) => void, look: (c: InboxCa
         projectIds: [],
         action: {
           label: t('del.redo'),
-          run: async () => {
-            await commitMaterial(call, c.id, {}).catch(fail);
-            inboxChanged();
-          },
+          run: () => place([c]),
         },
       });
     },
-    [call, fail, t],
+    [call, fail, t, place],
   );
 
   /** D5 「删除 N 份」: an alert when nothing is committed, else the remove sheet for all of them. */
   const deleteSelected = useCallback(
-    (cs: InboxCard[]) => {
+    (cs: InboxCard[], onDone?: () => void) => {
       if (cs.some((c) => c.status === 'committed')) setRemoving(cs);
-      else askDelete(cs);
+      else askDelete(cs, onDone);
     },
     [askDelete],
   );
@@ -165,29 +169,48 @@ export function useDeleteActions(open: (c: InboxCard) => void, look: (c: InboxCa
     [t, askDelete, undoNow, removeNow],
   );
 
-  /** D2: the long-press menu by state. */
+  /** The ⋯ menu (and D2's long press), by state, as V4: safe actions, a divider, then the red one. */
   const menuRows = useCallback(
     (c: InboxCard): MenuRow[] => {
-      if (c.status === 'committed') {
-        return [
-          { label: t('del.open'), onPress: () => open(c) },
-          ...(c.committed?.projectIds?.[0] ? [{ label: t('del.goLook'), onPress: () => look(c) }] : []),
-          { label: t('del.undoPut'), onPress: () => void undoNow(c) },
-          { label: t('del.hideFromList'), danger: true, onPress: () => setRemoving([c]), testID: 'menu-remove' },
-        ];
+      switch (c.status) {
+        case 'committed': {
+          const pid = c.committed?.projectIds?.[0];
+          return [
+            { label: t('del.open'), onPress: () => open(c) },
+            ...(pid ? [{ label: t('v4.goLook', { p: noDots(live.projects[pid]?.name ?? '') }), onPress: () => look(c) }] : []),
+            { label: t('del.undoPut'), onPress: () => void undoNow(c) },
+            { label: t('del.hideFromList'), danger: true, onPress: () => setRemoving([c]), testID: 'menu-remove' },
+          ];
+        }
+        case 'ready':
+          return [
+            { label: t('del.open'), onPress: () => open(c) },
+            { label: t('del.acceptAll'), onPress: () => void place([c]), testID: 'menu-accept' },
+            ...(isLocalItem(c) ? [] : [{ label: t('v4.move'), onPress: () => move(c), testID: 'menu-move' }]),
+            { label: t('del.delete'), danger: true, onPress: () => askDelete([c]), testID: 'menu-delete' },
+          ];
+        case 'analyzing':
+          return [{ label: t('common.cancel'), danger: true, onPress: () => void removeNow([c]), testID: 'menu-delete' }];
+        default:
+          return [
+            { label: t('del.open'), onPress: () => open(c) },
+            ...(c.status === 'failed'
+              ? [
+                  {
+                    label: t('inb.retry'),
+                    onPress: () =>
+                      void retryMaterial(call, c.id)
+                        .then(() => inboxChanged())
+                        .catch(fail),
+                  },
+                ]
+              : []),
+            // Not found / couldn't read: no confirm; the toast's 撤销 brings it back.
+            { label: t('del.delete'), danger: true, onPress: () => void removeNow([c]), testID: 'menu-delete' },
+          ];
       }
-      if (c.status === 'ready') {
-        return [
-          { label: t('del.open'), onPress: () => open(c) },
-          { label: t('del.delete'), danger: true, onPress: () => askDelete([c]), testID: 'menu-delete' },
-        ];
-      }
-      return [
-        { label: t('del.open'), onPress: () => open(c) },
-        { label: c.status === 'analyzing' ? t('common.cancel') : t('del.delete'), danger: true, onPress: () => void removeNow([c]), testID: 'menu-delete' },
-      ];
     },
-    [t, open, look, undoNow, askDelete, removeNow],
+    [t, live, open, look, undoNow, askDelete, removeNow, place, move, call, fail],
   );
 
   return { confirm, setConfirm, removing, setRemoving, onRemove, askDelete, deleteSelected, askClear, swipeActions, menuRows };

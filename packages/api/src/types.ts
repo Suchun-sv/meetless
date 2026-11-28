@@ -221,6 +221,12 @@ export interface ApiSpec {
   'need.delete': { req: { projectId: Id; needId: Id; cascade?: boolean }; res: { deleted: Id[] } };
   /** Within 30 days of the delete. Restoring a cascade root brings back what went with it. */
   'need.restore': { req: { projectId: Id; needId: Id }; res: { restored: Id[] } };
+  /**
+   * 新需求 from the UI: every need gets a deadline. `roundId`, else `due` (under that day's open deadline,
+   * else a new one titled `roundTitle`), else its parent's deadline; none of these: 422 NEEDS_DUE.
+   * (`need.created` through /v1/commands still takes no round, for installed clients.)
+   */
+  'need.create': { req: NeedCreateReq; res: { needId: Id; roundId: Id; createdRound: { roundId: Id; title: string; due: IsoDate } | null } };
   /** The project's 最近删除: needs deleted in the last 30 days (not those deleted with a root, which are listed under it). */
   'needs.deleted': { req: { projectId: Id }; res: { needs: DeletedNeedCard[] } };
   'inbox.settings': { req: Record<string, never>; res: InboxSettings };
@@ -228,6 +234,26 @@ export interface ApiSpec {
 }
 
 export type InboxRemoveMode = 'hide' | 'undo';
+
+export interface NeedCreateReq {
+  projectId: Id;
+  /** Client-made id (idempotent retries); absent: the server makes one. */
+  needId?: Id;
+  kind: NeedKind;
+  title: string;
+  roundId?: Id | null;
+  due?: IsoDate;
+  roundTitle?: string;
+  parentId?: Id | null;
+  ownerId?: Id | null;
+  requester?: Requester | null;
+  accept?: string | null;
+  expect?: string | null;
+  verify?: string | null;
+  private?: boolean;
+  /** Default: { src: 'doc', date: today, quote: title, ref: '新需求' }. */
+  source?: { src: string; date: IsoDate; quote: string; ref: string };
+}
 
 export interface InboxUndoPreview {
   /** False: past `undoUntil`, or (`addedBy`) a project with other members and the caller did not bring it in. */
@@ -324,8 +350,17 @@ export interface InboxItem {
   conflict?: { needId: Id; field: 'due'; old: IsoDate | null; new: IsoDate };
   /** The existing need a revision changes. */
   revNeedId?: Id;
-  /** Its due date has no deadline in the suggested project: accepting with `createRound` makes this one (「新建截止」). */
-  createsRound?: { due: IsoDate; title: string };
+  /**
+   * Its due date (own, or `followsDue`) has no deadline in the suggested project: accepting makes this one
+   * (「新建截止」), shared by every item on that date. `default: true`: made unless the commit says `createRound: false`.
+   */
+  createsRound?: { due: IsoDate; title: string; default?: boolean };
+  /** The overall task of the material (Claude Code says so, or the rules: 整体/总体/交付, or the one dated item among undated steps). */
+  umbrella?: boolean;
+  /** No date of its own: goes under the deadline of this date (the overall task's, or the material's only date) unless the commit gives `due`. */
+  followsDue?: IsoDate;
+  /** The item it is a step of (the overall task, or the item a hypothesis is about): set as its parent unless the commit gives `parent: null`. */
+  suggestedParent?: string;
 }
 
 export interface InboxRouting {
@@ -342,6 +377,10 @@ export interface InboxCommitSummary {
   changedDue: number;
   /** Existing needs revised by the material. */
   revised: number;
+  /** Deadlines the commit made. */
+  createdRounds?: { roundId: Id; projectId: Id; title: string; due: IsoDate }[];
+  /** Items whose new need ended up under no deadline. */
+  undatedItems?: string[];
   undoUntil: IsoTime;
 }
 
@@ -401,8 +440,14 @@ export interface InboxCommitReq {
     mergeInto?: Id;
     /** A due conflict: keep the existing need's deadline, or apply the new one. */
     conflict?: 'keep' | 'apply';
-    /** The user confirmed a new deadline for `due` (shown from `createsRound`); without it a need never makes one. */
+    /** Make the new deadline `createsRound` names; absent = its `default` (true), so one-tap accept-all makes it. */
     createRound?: boolean;
+    /** Parent: another item's id or an existing need's id; null = none; absent = `suggestedParent`. */
+    parent?: string | null;
+    /** Under this existing deadline of the target project (wins over `due`). */
+    roundId?: Id;
+    /** Title of the deadline `due` makes (default: `createsRound.title`). */
+    roundTitle?: string;
   }[];
   newProject?: { name: string; firstRound: { title: string; due: IsoDate | null } | null; template: 'activity' | 'paper' | 'course' | null };
 }
