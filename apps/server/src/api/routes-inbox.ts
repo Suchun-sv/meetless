@@ -1,4 +1,4 @@
-import type { ApiName, InboxAddReq } from '@meetless/api';
+import type { ApiName, InboxAddReq, InboxRemoveMode } from '@meetless/api';
 import { ApiError, type ApiDeps, type Handler } from './frame';
 import { optInt, reqString } from './fields';
 
@@ -6,6 +6,12 @@ import { optInt, reqString } from './fields';
 const inbox = (deps: ApiDeps) => {
   if (!deps.inbox) throw new ApiError('NOT_AVAILABLE');
   return deps.inbox;
+};
+
+const mode = (v: unknown): InboxRemoveMode => {
+  if (v === undefined || v === null || v === 'hide') return 'hide';
+  if (v === 'undo') return 'undo';
+  throw new ApiError('BAD_REQUEST', { field: 'mode' });
 };
 
 export const INBOX_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
@@ -19,7 +25,15 @@ export const INBOX_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   'inbox.commit': async ({ p, req, deps }) => inbox(deps).commit(p.userId, reqString(req.materialId, 'materialId'), req),
   'inbox.undo': async ({ p, req, deps }) => inbox(deps).undo(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.retry': async ({ p, req, deps }) => inbox(deps).retry(p.userId, reqString(req.materialId, 'materialId')),
-  'inbox.remove': async ({ p, req, deps }) => inbox(deps).remove(p.userId, reqString(req.materialId, 'materialId')),
+  'inbox.remove': async ({ p, req, deps }) => inbox(deps).remove(p.userId, reqString(req.materialId, 'materialId'), mode(req.mode)),
+  'inbox.removeMany': async ({ p, req, deps }) => {
+    if (!Array.isArray(req.ids) || req.ids.some((x) => typeof x !== 'string')) throw new ApiError('BAD_REQUEST', { field: 'ids' });
+    return inbox(deps).removeMany(p.userId, req.ids, mode(req.mode));
+  },
+  'inbox.clearProcessed': async ({ p, deps }) => inbox(deps).clearProcessed(p.userId),
+  'inbox.trash': async ({ p, deps }) => inbox(deps).trash(p.userId),
+  'inbox.restore': async ({ p, req, deps }) => inbox(deps).restore(p.userId, reqString(req.materialId, 'materialId')),
+  'inbox.purge': async ({ p, req, deps }) => inbox(deps).purge(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.reroute': async ({ p, req, deps }) => {
     if (req.projectId !== undefined && typeof req.projectId !== 'string') throw new ApiError('BAD_REQUEST', { field: 'projectId' });
     if (req.itemIds !== undefined && (!Array.isArray(req.itemIds) || req.itemIds.some((x) => typeof x !== 'string'))) throw new ApiError('BAD_REQUEST', { field: 'itemIds' });

@@ -18,7 +18,8 @@ export interface EventScope {
 export function eventScope(s: State, e: DomainEvent): EventScope {
   const open = (projectId: Id | null): EventScope => ({ projectId, privateTo: null });
   const need = (id: Id): EventScope => {
-    const n = s.needs[id];
+    // A delete or restore moves the need between `needs` and `deletedNeeds`: same project, same privacy.
+    const n = s.needs[id] ?? s.deletedNeeds?.[id];
     return { projectId: n?.projectId ?? null, privateTo: n?.privateTo ?? null };
   };
   const input = (id: Id): EventScope => {
@@ -145,6 +146,7 @@ export function viewFor(s: State, userId: Id): State {
     roles: keep(s.roles, inP),
     rounds: keep(s.rounds, inP),
     needs: keep(s.needs, mine),
+    deletedNeeds: keep(s.deletedNeeds ?? {}, mine),
     work: keep(s.work, mine),
     inputs: keep(s.inputs, mine),
     conflicts: keep(s.conflicts, inP),
@@ -159,5 +161,5 @@ export function viewFor(s: State, userId: Id): State {
 /** Removes every private item (also the viewer's own): what may be put into a link or handed to someone else. */
 export function shareableView(s: State): State {
   const pub = <T extends { privateTo: Id | null; projectId: Id }>(rec: Record<Id, T>) => keep(rec, (x) => x.privateTo === null);
-  return { ...s, seenEventIds: {}, needs: pub(s.needs), work: pub(s.work), inputs: pub(s.inputs), artifacts: pub(s.artifacts), dashboards: {}, chats: {} };
+  return { ...s, seenEventIds: {}, needs: pub(s.needs), deletedNeeds: pub(s.deletedNeeds ?? {}), work: pub(s.work), inputs: pub(s.inputs), artifacts: pub(s.artifacts), dashboards: {}, chats: {} };
 }

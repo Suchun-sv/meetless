@@ -195,11 +195,59 @@ export interface ApiSpec {
   'inbox.commit': { req: { materialId: string } & InboxCommitReq; res: InboxCommitRes };
   'inbox.undo': { req: { materialId: string }; res: { ok: true } };
   'inbox.retry': { req: { materialId: string }; res: { rev: number } };
-  'inbox.remove': { req: { materialId: string }; res: { ok: true } };
+  /**
+   * Soft delete (to 最近删除, purged after 30 days). A committed material: `hide` (default; what went
+   * into projects stays) or `undo` (the batch is undone first, within its undo window). An `input:` /
+   * `proposal:` item (a project's pending extracts / an agent proposal) has no row: its pending
+   * extracts are ignored / the proposal rejected, which cannot be restored here.
+   */
+  'inbox.remove': { req: { materialId: string; mode?: InboxRemoveMode }; res: { ok: true } };
+  /** `inbox.remove` for each id; one failing does not stop the rest. */
+  'inbox.removeMany': { req: { ids: string[]; mode?: InboxRemoveMode }; res: { removed: string[]; failed: { id: string; code: string }[] } };
+  /** 清空已处理: every committed or empty material, in `hide` mode. */
+  'inbox.clearProcessed': { req: Record<string, never>; res: { removed: number } };
+  /** 最近删除, newest first. */
+  'inbox.trash': { req: Record<string, never>; res: { items: InboxTrashCard[] } };
+  /** Back to the list (an `undo`-mode material comes back pending, as the undo left it). */
+  'inbox.restore': { req: { materialId: string }; res: { ok: true } };
+  /** Deletes a material in 最近删除 for good. */
+  'inbox.purge': { req: { materialId: string }; res: { ok: true } };
   /** The user picked another project (or a new one) for some or all items: re-checked, not re-extracted. */
   'inbox.reroute': { req: { materialId: string; projectId?: Id; newProject?: { name?: string }; itemIds?: string[] }; res: { rev: number } };
+  // --- Deleting needs: `need.status_set` with `deleted`, which installed clients read as 不做 / 搁置.
+  /** With `cascade`, also its hypotheses and sub-needs (those the caller can see); otherwise they move up to its parent. */
+  'need.delete': { req: { projectId: Id; needId: Id; cascade?: boolean }; res: { deleted: Id[] } };
+  /** Within 30 days of the delete. Restoring a cascade root brings back what went with it. */
+  'need.restore': { req: { projectId: Id; needId: Id }; res: { restored: Id[] } };
+  /** The project's 最近删除: needs deleted in the last 30 days (not those deleted with a root, which are listed under it). */
+  'needs.deleted': { req: { projectId: Id }; res: { needs: DeletedNeedCard[] } };
   'inbox.settings': { req: Record<string, never>; res: InboxSettings };
   'inbox.setSettings': { req: { analyzer: InboxAnalyzer }; res: InboxSettings };
+}
+
+export type InboxRemoveMode = 'hide' | 'undo';
+
+export interface InboxTrashCard extends InboxCard {
+  deletedAt: IsoTime;
+  /** `pending`: it was not committed; `hide` / `undo`: how a committed one was removed. */
+  mode: 'pending' | InboxRemoveMode;
+  purgeAt: IsoTime;
+}
+
+export interface DeletedNeedCard {
+  id: Id;
+  code: string;
+  kind: NeedKind;
+  title: string;
+  /** The status it had, and gets back on restore. */
+  status: NeedStatus;
+  parentId: Id | null;
+  deletedAt: IsoTime;
+  deletedBy: Id;
+  cascade: boolean;
+  /** Deleted together with it (cascade). */
+  with: { id: Id; code: string; kind: NeedKind; title: string }[];
+  restoreUntil: IsoTime;
 }
 
 export type InboxAnalyzer = 'claude-code' | 'deepseek';
@@ -292,6 +340,8 @@ export interface InboxMaterial {
   routing: InboxRouting | null;
   error?: { code: 'NO_TEXT' | 'TOO_LARGE' | 'UNREADABLE' | 'OCR_FAILED' | 'AI_FAILED' | 'TIMEOUT'; message: string };
   committed?: (InboxCommitSummary & { at: IsoTime }) | null;
+  /** Set while it is in 最近删除. */
+  deletedAt?: IsoTime;
   /** Who analysed it; `fallbackReason` when Claude Code was tried and DeepSeek finished (「这次用 DeepSeek 分析」). */
   analyzer?: InboxAnalyzer;
   fallbackReason?: string;

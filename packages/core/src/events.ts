@@ -98,7 +98,12 @@ export interface EventPayloads {
    */
   'need.revised': { needId: Id; revisionId: Id; text: string; why: string; date: IsoDate; retracts?: Id };
   'need.updated': { needId: Id; title?: string; roundId?: Id | null; ownerId?: Id | null; parentId?: Id | null; fromRoundId?: Id | null };
-  'need.status_set': { needId: Id; status: NeedStatus; verdict?: string | null };
+  /**
+   * `deleted: true` deletes the need (status `dropped` / `parked`, so clients that do not know the
+   * field show it as 不做 / 搁置); `cascade` marks the root of a delete with its descendants, which
+   * come first, each with `deletedWith` = the root. `deleted: null` restores it with `status`.
+   */
+  'need.status_set': { needId: Id; status: NeedStatus; verdict?: string | null; deleted?: true | null; cascade?: boolean; deletedWith?: Id };
   /** Private -> project. The service fills `snapshot` from its own state; others create the need from it. */
   'need.shared': { needId: Id; snapshot?: { need: Need; work: WorkItem[] } };
 

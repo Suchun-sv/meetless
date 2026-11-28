@@ -124,6 +124,7 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   const inbox = new InboxManager(deps, ocrConfigFrom(cfg.env ?? process.env));
   deps.inbox = inbox;
   void inbox.start(Object.keys(service.current.users)).catch((e: unknown) => cfg.print(`inbox start: ${(e as Error).message}`));
+  app.addHook('onClose', async () => inbox.stop());
   const ccCfg = ccConfigFrom(cfg);
   if (ccCfg) {
     const cc = new CcManager(deps, ccCfg);

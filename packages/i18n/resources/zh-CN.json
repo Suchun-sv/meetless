@@ -909,6 +909,8 @@
   "xp.pasteOffer": "粘贴刚复制的内容？",
   "xp.inboxAnalyzer": "需求分析",
   "xp.inboxAnalyzerHint": "收进来的材料由谁来读。Claude Code 出错或超时时自动改用 DeepSeek。",
+  "xp.recentlyDeleted": "最近删除",
+  "xp.recentlyDeletedN": "最近删除 {n}",
   "need.next": "下一步",
   "need.notStarted": "{code} 还没开始",
   "need.others": "其他截止",

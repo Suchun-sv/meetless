@@ -6,7 +6,10 @@ import { Text } from './Text';
 export interface MenuItem {
   label: string;
   onPress: () => void;
+  /** Destructive actions (删除需求, 归档项目) in colors.destructive. */
   tone?: 'danger';
+  /** A thicker gap and rule before this item (the destructive group at the end). */
+  separatorBefore?: boolean;
   testID?: string;
 }
 
@@ -24,9 +27,9 @@ export function MenuSheet({ open, onClose, title, items }: { open: boolean; onCl
               onClose();
               it.onPress();
             }}
-            style={({ pressed }) => [styles.row, i > 0 && styles.sep, pressed && { backgroundColor: colors.hover }]}
+            style={({ pressed }) => [styles.row, i > 0 && styles.sep, it.separatorBefore && i > 0 && styles.group, pressed && { backgroundColor: colors.hover }]}
           >
-            <Text size="md" color={it.tone === 'danger' ? 'danger' : 'text'}>
+            <Text size="md" color={it.tone === 'danger' ? 'destructive' : 'text'}>
               {it.label}
             </Text>
           </Pressable>
@@ -39,4 +42,5 @@ export function MenuSheet({ open, onClose, title, items }: { open: boolean; onCl
 const styles = StyleSheet.create({
   row: { minHeight: 48, justifyContent: 'center', paddingVertical: space[2] },
   sep: { borderTopWidth: 1, borderTopColor: colors.border },
+  group: { marginTop: space[2], borderTopWidth: 6, borderTopColor: colors.surface },
 });

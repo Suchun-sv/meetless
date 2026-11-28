@@ -1,4 +1,4 @@
-import { produce } from 'immer';
+import { current, isDraft, produce, type Draft } from 'immer';
 import type { AgentReply } from './agent';
 import { DomainError } from './errors';
 import { isWebUrl, noDots } from './text';
@@ -25,6 +25,7 @@ import {
   type Id,
   type Input,
   type IsoDate,
+  type DeletedNeed,
   type Need,
   type NeedKind,
   type NeedSource,
@@ -299,6 +300,62 @@ function revise(_s: State, need: Need, e: { seq: number; actorId: Id }, r: { id:
   if (need.kind === 'ext') need.accept = r.text;
   else need.expect = r.text;
   need.updatedSeq = e.seq;
+}
+
+type StatusSet = EventEnvelope<'need.status_set'>;
+const plain = <T extends object>(x: T): T => (isDraft(x) ? (current(x as Draft<T>) as T) : x);
+
+/** `deleted: true`: the need leaves `needs` for `deletedNeeds`; its live children move up to its parent. */
+function deleteNeed(s: State, e: StatusSet): void {
+  const p = e.payload;
+  const n = visible(s.needs, p.needId, 'need', e.actorId);
+  requireMember(s, n.projectId, e.actorId);
+  if (p.verdict !== undefined) throw new DomainError('INVALID_EVENT', 'a delete carries no verdict');
+  if (p.deletedWith !== undefined && (typeof p.deletedWith !== 'string' || p.deletedWith.length === 0)) throw new DomainError('INVALID_EVENT', 'bad deletedWith');
+  const prevStatus = n.status;
+  const status = statusFor(n.kind, p.status);
+  const reparented: Id[] = [];
+  for (const c of Object.values(s.needs)) {
+    if (c.parentId !== n.id) continue;
+    c.parentId = n.parentId;
+    c.updatedSeq = e.seq;
+    reparented.push(c.id);
+  }
+  const d: DeletedNeed = {
+    ...plain(n),
+    status,
+    updatedSeq: e.seq,
+    deleted: { seq: e.seq, at: e.recordedAt, by: e.actorId, prevStatus, cascade: p.cascade === true, rootId: p.deletedWith ?? null, reparented },
+  };
+  delete s.needs[n.id];
+  (s.deletedNeeds ??= {})[d.id] = d;
+}
+
+/** The nearest ancestor (from `id` up) that is not deleted. */
+function liveAncestor(s: State, id: Id | null): Id | null {
+  for (let cur = id; cur; cur = s.deletedNeeds?.[cur]?.parentId ?? null) if (s.needs[cur]) return cur;
+  return null;
+}
+
+/** `deleted: null`: back into `needs` with `status`, under its nearest live ancestor; children it moved up come back. */
+function restoreNeed(s: State, e: StatusSet): void {
+  const p = e.payload;
+  const d = visible(s.deletedNeeds ?? {}, p.needId, 'need', e.actorId);
+  requireMember(s, d.projectId, e.actorId);
+  if (p.verdict !== undefined || p.cascade !== undefined || p.deletedWith !== undefined) throw new DomainError('INVALID_EVENT', 'a restore carries only the status');
+  const { deleted, ...rest } = plain(d);
+  const need: Need = { ...rest, status: statusFor(rest.kind, p.status), parentId: liveAncestor(s, rest.parentId), updatedSeq: e.seq };
+  const round = need.roundId ? s.rounds[need.roundId] : null;
+  if (need.roundId && (!round || round.removed)) need.roundId = null;
+  delete s.deletedNeeds![d.id];
+  s.needs[need.id] = need;
+  for (const id of deleted.reparented) {
+    const c = s.needs[id];
+    if (c && c.parentId === rest.parentId) {
+      c.parentId = need.id;
+      c.updatedSeq = e.seq;
+    }
+  }
 }
 
 function pushHandoff(h: Handoff, state: HandoffState, by: Id, e: { seq: number; recordedAt: string }, note: string | null = null): void {
@@ -645,6 +702,9 @@ const handlers: Handlers = {
   },
   'need.status_set': (s, e) => {
     const p = e.payload;
+    if (p.deleted !== undefined && p.deleted !== true && p.deleted !== null) throw new DomainError('INVALID_EVENT', 'deleted is true or null');
+    if (p.deleted === null) return restoreNeed(s, e);
+    if (p.deleted === true) return deleteNeed(s, e);
     const n = visible(s.needs, p.needId, 'need', e.actorId);
     requireMember(s, n.projectId, e.actorId);
     n.status = statusFor(n.kind, p.status);

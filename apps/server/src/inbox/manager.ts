@@ -11,7 +11,7 @@ import {
   type Need,
   type Scene,
 } from '@meetless/core';
-import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxSettings, InboxSource } from '@meetless/api';
+import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxRemoveMode, InboxSettings, InboxSource, InboxTrashCard } from '@meetless/api';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashSecret, newToken } from '../accounts/secrets';
@@ -51,11 +51,15 @@ interface Doc {
   /** A PDF's text per page, to say which page an item came from. */
   pagesText?: string[];
   batch: Batch | null;
+  /** In 最近删除 since `at`; purged after `TRASH_MS`. */
+  deleted?: { at: string; mode: InboxTrashCard['mode'] } | null;
 }
 
 const POLL_MS = 20_000;
 const UNDO_MS = 7 * 24 * 3600_000;
 const RECENT_DAYS = 30;
+const TRASH_MS = 30 * 86400_000;
+const PURGE_EVERY_MS = 24 * 3600_000;
 const ANALYSIS_MS = 150_000;
 const STEP_MS = 120;
 
@@ -128,13 +132,41 @@ export class InboxManager {
     private readonly ocrCfg: OcrConfig | null,
   ) {}
 
-  /** Picks up analyses a restart interrupted. */
+  private purgeTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** Picks up analyses a restart interrupted; purges 最近删除 now and daily. */
   async start(userIds: Id[]): Promise<void> {
     for (const u of userIds) {
       for (const r of await this.deps.accounts.inboxOf(u)) {
-        if ((r.doc as Doc).material.status === 'analyzing') this.enqueue(r.id);
+        if ((r.doc as Doc).material.status === 'analyzing' && !(r.doc as Doc).deleted) this.enqueue(r.id);
       }
     }
+    const purge = () => void this.purgeOld().catch((e: unknown) => this.deps.cfg.print(`inbox purge: ${(e as Error).message}`));
+    purge();
+    this.purgeTimer = setInterval(purge, PURGE_EVERY_MS);
+    this.purgeTimer.unref?.();
+  }
+
+  stop(): void {
+    if (this.purgeTimer) clearInterval(this.purgeTimer);
+    this.purgeTimer = null;
+  }
+
+  /** Materials in 最近删除 for more than 30 days go for good (every user's). */
+  async purgeOld(): Promise<number> {
+    const before = new Date(this.deps.cfg.now().getTime() - TRASH_MS).toISOString();
+    let n = 0;
+    for (const u of Object.keys(this.deps.service.current.users)) {
+      for (const r of await this.deps.accounts.inboxOf(u)) {
+        const d = (r.doc as Doc).deleted;
+        if (d && d.at < before) {
+          await this.deps.accounts.deleteInbox(r.id);
+          n++;
+        }
+      }
+    }
+    if (n) this.deps.cfg.print(`inbox purge: ${n} material(s) older than 30 days in 最近删除`);
+    return n;
   }
 
   private now(): string {
@@ -147,9 +179,11 @@ export class InboxManager {
 
   // ---------------------------------------------------------------- rows
 
-  private async load(userId: Id, id: string): Promise<{ doc: Doc; createdAt: string }> {
+  /** The caller's row; one in 最近删除 only with `deleted` (everything else acts on live materials). */
+  private async load(userId: Id, id: string, deleted = false): Promise<{ doc: Doc; createdAt: string }> {
     const r = await this.deps.accounts.inbox(id);
     if (!r || r.userId !== userId) throw new ApiError('NOT_FOUND');
+    if ((r.doc as Doc).deleted && !deleted) throw new ApiError('BAD_REQUEST', { field: 'deletedAt' });
     return { doc: r.doc as Doc, createdAt: r.createdAt };
   }
 
@@ -224,7 +258,7 @@ export class InboxManager {
       if (row && row.userId === userId) return (row.doc as Doc).material;
       return this.virtual(userId, id);
     }
-    let { doc } = await this.load(userId, id);
+    let { doc } = await this.load(userId, id, true);
     if (rev !== undefined && (doc.material.status === 'analyzing' || doc.material.stage !== 'done') && doc.material.rev <= rev) {
       await new Promise<void>((resolve) => {
         const t = setTimeout(done, POLL_MS);
@@ -236,7 +270,7 @@ export class InboxManager {
         set.add(done);
         this.waiters.set(id, set);
       });
-      doc = (await this.load(userId, id)).doc;
+      doc = (await this.load(userId, id, true)).doc;
     }
     return doc.material;
   }
@@ -266,8 +300,9 @@ export class InboxManager {
 
   async list(userId: Id): Promise<{ pending: InboxCard[]; recent: InboxCard[]; older: number; badge: number }> {
     const rows = await this.deps.accounts.inboxOf(userId);
-    const mats = rows.map((r) => (r.doc as Doc).material);
-    const known = new Set(mats.map((m) => m.id));
+    // A deleted `input:` / `proposal:` row still hides its virtual twin.
+    const known = new Set(rows.map((r) => r.id));
+    const mats = rows.filter((r) => !(r.doc as Doc).deleted).map((r) => (r.doc as Doc).material);
     const pending = mats.filter((m) => m.status === 'ready').map((m) => this.card(m));
     for (const id of this.virtualIds(userId)) if (!known.has(id)) pending.push(this.card(this.virtual(userId, id)));
     pending.sort((a, b) => b.addedAt.localeCompare(a.addedAt));
@@ -743,9 +778,110 @@ export class InboxManager {
     return { rev: m.rev };
   }
 
-  async remove(userId: Id, id: string): Promise<{ ok: true }> {
-    const { doc } = await this.load(userId, id);
-    if (doc.material.status === 'analyzing') throw new ApiError('BAD_REQUEST');
+  // ---------------------------------------------------------------- delete, 最近删除
+
+  /**
+   * Soft delete. Committed: `hide` keeps what went into projects, `undo` undoes the batch first (within
+   * its undo window). An `input:` / `proposal:` item with no row of its own: its pending extracts are
+   * ignored / the proposal rejected (the existing paths; nothing to restore).
+   */
+  async remove(userId: Id, id: string, mode: InboxRemoveMode = 'hide'): Promise<{ ok: true }> {
+    if (mode !== 'hide' && mode !== 'undo') throw new ApiError('BAD_REQUEST', { field: 'mode' });
+    if (id.startsWith('input:') || id.startsWith('proposal:')) {
+      const row = await this.deps.accounts.inbox(id);
+      if (!row || row.userId !== userId) return this.dismiss(userId, id);
+    }
+    const { doc } = await this.load(userId, id, true);
+    if (doc.deleted) return { ok: true };
+    const m = doc.material;
+    if (m.status === 'analyzing') throw new ApiError('BAD_REQUEST', { field: 'status' });
+    if (m.status === 'committed' && mode === 'undo') {
+      await this.undo(userId, id);
+      return this.trashIt(userId, id, 'undo');
+    }
+    return this.trashIt(userId, id, m.status === 'committed' ? 'hide' : 'pending');
+  }
+
+  private async trashIt(userId: Id, id: string, mode: InboxTrashCard['mode']): Promise<{ ok: true }> {
+    const { doc, createdAt } = await this.load(userId, id, true);
+    const at = this.now();
+    doc.deleted = { at, mode };
+    doc.material.deletedAt = at;
+    await this.save(userId, doc, createdAt);
+    return { ok: true };
+  }
+
+  /** A project's pending items shown in the inbox: ignore the extracts it shows / reject the proposal. */
+  private async dismiss(userId: Id, id: string): Promise<{ ok: true }> {
+    const s = this.deps.service.view(userId);
+    if (id.startsWith('input:')) {
+      const input = s.inputs[id.slice(6)];
+      if (!input || !this.deps.service.readable(userId).has(input.projectId)) throw new ApiError('NOT_FOUND');
+      for (const x of input.extracts) {
+        if (x.state !== null || (x.conflict && input.privateTo === null) || x.type === 'action') continue;
+        await this.submit(userId, { type: 'extract.ignored', payload: { inputId: input.id, extractId: x.id } } as Command);
+      }
+      return { ok: true };
+    }
+    const p = s.proposals[id.slice(9)];
+    if (!p || !this.deps.service.readable(userId).has(p.projectId)) throw new ApiError('NOT_FOUND');
+    if (p.status === 'open') await this.submit(userId, { type: 'proposal.rejected', payload: { proposalId: p.id } } as Command);
+    return { ok: true };
+  }
+
+  async removeMany(userId: Id, ids: string[], mode: InboxRemoveMode = 'hide'): Promise<{ removed: string[]; failed: { id: string; code: string }[] }> {
+    const removed: string[] = [];
+    const failed: { id: string; code: string }[] = [];
+    for (const id of ids) {
+      try {
+        await this.remove(userId, id, mode);
+        removed.push(id);
+      } catch (e) {
+        failed.push({ id, code: (e as { code?: string }).code ?? 'ERROR' });
+      }
+    }
+    return { removed, failed };
+  }
+
+  /** 清空已处理: committed (kept in their projects) and empty materials. */
+  async clearProcessed(userId: Id): Promise<{ removed: number }> {
+    let removed = 0;
+    for (const r of await this.deps.accounts.inboxOf(userId)) {
+      const doc = r.doc as Doc;
+      if (doc.deleted || (doc.material.status !== 'committed' && doc.material.status !== 'empty')) continue;
+      await this.trashIt(userId, r.id, doc.material.status === 'committed' ? 'hide' : 'pending');
+      removed++;
+    }
+    return { removed };
+  }
+
+  async trash(userId: Id): Promise<{ items: InboxTrashCard[] }> {
+    const items: InboxTrashCard[] = [];
+    for (const r of await this.deps.accounts.inboxOf(userId)) {
+      const d = (r.doc as Doc).deleted;
+      if (!d) continue;
+      items.push({ ...this.card((r.doc as Doc).material), deletedAt: d.at, mode: d.mode, purgeAt: new Date(Date.parse(d.at) + TRASH_MS).toISOString() });
+    }
+    items.sort((a, b) => b.deletedAt.localeCompare(a.deletedAt));
+    return { items };
+  }
+
+  async restore(userId: Id, id: string): Promise<{ ok: true }> {
+    const { doc, createdAt } = await this.load(userId, id, true);
+    if (!doc.deleted) return { ok: true };
+    doc.deleted = null;
+    delete doc.material.deletedAt;
+    await this.save(userId, doc, createdAt);
+    return { ok: true };
+  }
+
+  /**
+   * Only the row goes. What a commit put into projects keeps its own copy (the input's text and blob
+   * reference), and blobs are never deleted, so every source a need or input cites stays openable.
+   */
+  async purge(userId: Id, id: string): Promise<{ ok: true }> {
+    const { doc } = await this.load(userId, id, true);
+    if (!doc.deleted) throw new ApiError('BAD_REQUEST', { field: 'deletedAt' });
     await this.deps.accounts.deleteInbox(id);
     return { ok: true };
   }
@@ -783,6 +919,7 @@ export class InboxManager {
     const virtual = (id.startsWith('input:') || id.startsWith('proposal:')) && !(row && row.userId === userId);
     if (row && row.userId === userId) {
       doc = row.doc as Doc;
+      if (doc.deleted) throw new ApiError('BAD_REQUEST', { field: 'deletedAt' });
       createdAt = row.createdAt;
     } else if (virtual) {
       const material = this.virtual(userId, id);
@@ -991,7 +1128,10 @@ export class InboxManager {
         continue;
       }
       if (step.t === 'need') {
-        await this.submit(userId, { type: 'need.status_set', payload: { needId: step.needId, status: step.kind === 'hyp' ? 'parked' : 'dropped' } } as Command);
+        // Deleted, not just dropped: an undone commit leaves nothing in the views (old clients see 不做 / 搁置).
+        // Already deleted by hand: nothing to do. Later needs of the batch come first, so children go before parents.
+        if (!this.deps.service.view(userId).needs[step.needId]) continue;
+        await this.submit(userId, { type: 'need.status_set', payload: { needId: step.needId, status: step.kind === 'hyp' ? 'parked' : 'dropped', deleted: true } } as Command);
       } else if (step.t === 'work') {
         // The work item the batch put on a need (its source in 脉络): ignored, unless it already is.
         await this.submit(userId, { type: 'work.ignored', payload: { workId: step.workId } } as Command).catch((e: unknown) => this.deps.cfg.print(`inbox undo: work ${step.workId} kept (${(e as Error).message})`));
@@ -1028,6 +1168,11 @@ export class InboxManager {
     const m = doc.material;
     if (m.status !== 'committed' || !doc.batch) throw new ApiError('BAD_REQUEST', { field: 'status' });
     if (doc.batch.summary.undoUntil < this.now()) throw new ApiError('BAD_REQUEST', { field: 'undoUntil' });
+    // In a project with other members only whoever brought the material in takes it back. A row is its
+    // adder's own; an `input:` / `proposal:` one was brought in by the input's importer / the proposal's author.
+    const s = this.deps.service.view(userId);
+    const adder = id.startsWith('input:') ? s.inputs[id.slice(6)]?.importedBy : id.startsWith('proposal:') ? s.proposals[id.slice(9)]?.by : userId;
+    if (adder !== userId && doc.batch.summary.projectIds.some((pid) => (s.projects[pid]?.memberIds.length ?? 0) > 1)) throw new ApiError('NOT_AUTHORISED', { field: 'addedBy' });
     await this.revert(userId, doc.batch.plan);
     doc.batch = null;
     m.status = 'ready';

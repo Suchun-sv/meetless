@@ -189,6 +189,26 @@ export interface Need {
   updatedSeq: Seq;
 }
 
+/**
+ * A deleted need (`need.status_set` with `deleted: true`): out of `needs`, so no view, count, search
+ * or agent sees it; kept here to be listed and restored. Its code stays used.
+ */
+export interface DeletedNeed extends Need {
+  deleted: {
+    seq: Seq;
+    at: IsoTime;
+    by: Id;
+    /** The status it had; `need.restore` sets it back. */
+    prevStatus: NeedStatus;
+    /** Deleted with its hypotheses and sub-needs. */
+    cascade: boolean;
+    /** Deleted as part of this need's cascade (null = deleted itself). */
+    rootId: Id | null;
+    /** Live children moved up to this need's parent; restoring moves them back if still there. */
+    reparented: Id[];
+  };
+}
+
 export const WORK_EFFECTS = ['done', 'advance', 'revise', 'spawn', 'refute', 'hold', 'extract', 'move'] as const;
 export type WorkEffect = (typeof WORK_EFFECTS)[number];
 
@@ -450,6 +470,8 @@ export interface State {
   roles: Record<Id, Role>;
   rounds: Record<Id, Round>;
   needs: Record<Id, Need>;
+  /** Optional: states built before deletion existed have none. */
+  deletedNeeds?: Record<Id, DeletedNeed>;
   work: Record<Id, WorkItem>;
   inputs: Record<Id, Input>;
   conflicts: Record<Id, Conflict>;
@@ -474,6 +496,7 @@ export function emptyState(): State {
     roles: {},
     rounds: {},
     needs: {},
+    deletedNeeds: {},
     work: {},
     inputs: {},
     conflicts: {},

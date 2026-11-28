@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { noDots, type Id } from '@meetless/core';
 import { projectDeadline } from './projectDeadline';
+import { recentlyDeletedNeeds } from './deleted';
 import type { MessageKey } from '@meetless/i18n';
 import { colors, space } from '@/theme';
 import { urgencyTone } from '@/ui/urgency';
@@ -12,6 +13,9 @@ import { useHeaderActionList, useHeaderBackOverride, type HeaderAction } from '.
 import { ProjectSheet } from './ProjectSheet';
 import { useCurrent } from './useCurrent';
 import { useCcAvailable } from '@/features/chat/cc/useCcAvailable';
+
+/** A2 flips this with the project 最近删除 page (mobile-v2-delete D8); until then the ⋯ item stays hidden. */
+const DELETED_PAGE_READY = false;
 
 /** Page titles for the compact header (‹ back + large title). */
 const TITLE: Record<string, MessageKey> = {
@@ -31,6 +35,7 @@ const TITLE: Record<string, MessageKey> = {
   agents: 'nav.agents',
   reminders: 'xp.reminders',
   projects: 'nav.newProject',
+  deleted: 'xp.recentlyDeleted',
 };
 
 /** The project's four segments (mobile-v1 decision 2: no timeline segment, inputs live in 脉络). */
@@ -117,12 +122,17 @@ function ProjectHeader({ projectId }: { projectId: Id }) {
   const project = live.projects[projectId];
   if (!project) return null;
   const pc = projectDeadline(live, projectId, today);
+  const deletedCount = recentlyDeletedNeeds(live, projectId).length;
   const seg = segmentOf(cur.path);
   const items: MenuItem[] = [
     { label: t('nav.stream'), onPress: () => router.push(routeToHref({ view: 'stream', projectId })), testID: 'menu-stream' },
     { label: t('nav.members'), onPress: () => router.push(routeToHref({ view: 'members', projectId })), testID: 'menu-members' },
     { label: t('nav.rounds'), onPress: () => router.push(routeToHref({ view: 'rounds', projectId })), testID: 'menu-rounds' },
     { label: t('pj.setup'), onPress: () => setSettings(true), testID: 'menu-settings' },
+    // 最近删除 of needs (A2's page), with a count of groups deleted in the last 30 days.
+    ...(DELETED_PAGE_READY
+      ? [{ label: deletedCount > 0 ? t('xp.recentlyDeletedN', { n: deletedCount }) : t('xp.recentlyDeleted'), onPress: () => router.push(`/p/${encodeURIComponent(projectId)}/deleted` as Href), testID: 'menu-deleted' }]
+      : []),
     // Claude Code session (A3): continue elsewhere, owner only (the page explains to others).
     ...(ccOn && project.createdBy === me ? [{ label: t('cc.handoff.title'), onPress: () => router.push(`/p/${encodeURIComponent(projectId)}/handoff?cc=1` as Href), testID: 'menu-cc-handoff' }] : []),
     project.archived
@@ -130,6 +140,7 @@ function ProjectHeader({ projectId }: { projectId: Id }) {
       : {
           label: t('pj.archive'),
           tone: 'danger',
+          separatorBefore: true,
           testID: 'menu-archive',
           onPress: () =>
             void submit('project.archived', { projectId }).then((r) => {

@@ -37,6 +37,8 @@ export const colors = {
   warningBg: '#FBF3DB',
   danger: '#9F2F2D',
   dangerBg: '#FDEBEC',
+  /** Delete buttons and destructive actions (iOS red, mobile-v2-delete decision 1); not for deadlines. */
+  destructive: '#C4423A',
   /** Remaining-days levels (mine-v3, src/ui/urgency.ts): orange 3 to 7 days, yellow 8 to 14, and the marks of the grey levels. */
   urgentOrange: '#B4541A',
   urgentOrangeBg: '#FBEEE4',
