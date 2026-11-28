@@ -9,8 +9,8 @@ import { Icon } from '../../inputs/ui/icons';
 import { pickFile, type PickedFile } from '../../inputs/ui/files';
 import { referencesChanged, useReferencesClient } from '../model/client';
 import { ReferenceError, type LocalRepo, type Reference, type ReferenceKind } from '../model/types';
-import { ago, DOC_NAME, DOC_TYPES, mediaTypeFor, repoTarget } from '../model/view';
-import { refErrorText } from './actions';
+import { ago, DOC_TYPES, repoTarget } from '../model/view';
+import { asRefError, refErrorText, uploadDocFile } from './actions';
 import { KIND_ICON } from './bits';
 
 function useNeedOptions(projectId: Id) {
@@ -102,11 +102,8 @@ export function AddReferenceSheet({ open, projectId, onClose }: { open: boolean;
     try {
       const common = { title: title.trim() || undefined, purpose: purpose.trim() || undefined, needIds };
       if (kind === 'doc') {
-        if (!file || !DOC_NAME.test(file.name)) throw new ReferenceError('BAD_REQUEST', 'file');
-        const mediaType = mediaTypeFor(file.name);
-        const up = await bridge.uploadBlob(new Uint8Array(await file.arrayBuffer()), mediaType);
-        if (!up.ok) throw new ReferenceError(up.code);
-        await client.add(projectId, { kind, ...common, blobHash: up.hash, fileName: file.name, mediaType });
+        if (!file) throw new ReferenceError('BAD_TYPE', 'file');
+        await client.add(projectId, { kind, ...common, ...(await uploadDocFile(bridge, file)) });
       } else if (kind === 'link') {
         await client.add(projectId, { kind, ...common, url: url.trim() });
       } else {
@@ -117,8 +114,8 @@ export function AddReferenceSheet({ open, projectId, onClose }: { open: boolean;
       reset();
       onClose();
     } catch (e) {
-      const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-      setErr({ field: re.field, text: refErrorText(t as never, errorText, re.code, re.field) });
+      const re = asRefError(e);
+      setErr({ field: re.field === 'file' ? 'file' : re.field, text: refErrorText(t as never, errorText, re.code, re.field, re.detail) });
     } finally {
       setBusy(false);
     }
@@ -148,8 +145,8 @@ export function AddReferenceSheet({ open, projectId, onClose }: { open: boolean;
               {file ? noDots(file.name) : t('ref.f.file')}
             </Text>
           </Pressable>
-          <Text size="xs" color={err?.field === 'file' ? 'danger' : 'textTertiary'}>
-            {err?.field === 'file' ? err.text : t('ref.f.fileTypes')}
+          <Text size="xs" color={err ? 'danger' : 'textTertiary'}>
+            {err ? err.text : t('ref.f.fileTypes')}
           </Text>
         </View>
       ) : null}
@@ -241,7 +238,7 @@ export function AddReferenceSheet({ open, projectId, onClose }: { open: boolean;
           </View>
         </View>
       ) : null}
-      {err && !err.field ? <Text color="danger">{err.text}</Text> : null}
+      {err && !err.field && kind !== 'doc' ? <Text color="danger">{err.text}</Text> : null}
     </Sheet>
   );
 }
@@ -260,8 +257,8 @@ export function PurposeSheet({ reference, onClose }: { reference: Reference; onC
       referencesChanged();
       onClose();
     } catch (e) {
-      const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-      setErr(refErrorText(t as never, errorText, re.code, re.field));
+      const re = asRefError(e);
+      setErr(refErrorText(t as never, errorText, re.code, re.field, re.detail));
     } finally {
       setBusy(false);
     }
@@ -302,8 +299,8 @@ export function LinkNeedsRefSheet({ reference, onClose }: { reference: Reference
       referencesChanged();
       onClose();
     } catch (e) {
-      const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-      setErr(refErrorText(t as never, errorText, re.code, re.field));
+      const re = asRefError(e);
+      setErr(refErrorText(t as never, errorText, re.code, re.field, re.detail));
     } finally {
       setBusy(false);
     }

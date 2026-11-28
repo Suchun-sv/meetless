@@ -1423,5 +1423,12 @@
   "ref.drop.go": "Add {n} references",
   "ref.drop.needs": "Linked needs (for all of them)",
   "ref.drop.done": "Added",
-  "ref.drop.added": "{n} references added"
+  "ref.drop.added": "{n} references added",
+  "ref.err.type": "This file type is not supported: only Markdown, text, PDF and Word",
+  "ref.err.empty": "The file is empty",
+  "ref.err.tooLarge": "File too large (limit {n} MB)",
+  "ref.err.read": "Could not read the file ({m})",
+  "ref.err.offline": "You are offline; try again later",
+  "ref.err.upload": "Upload failed ({m})",
+  "ref.err.unexpected": "Something went wrong ({m})"
 }

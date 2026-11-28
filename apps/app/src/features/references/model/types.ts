@@ -49,6 +49,8 @@ export class ReferenceError extends Error {
   constructor(
     readonly code: string,
     readonly field?: string,
+    /** The underlying message (a read failure's, an upload's), shown in brackets. */
+    readonly detail?: string,
   ) {
     super(code);
   }

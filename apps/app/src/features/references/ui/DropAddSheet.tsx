@@ -6,9 +6,8 @@ import { useApp } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { Icon } from '../../inputs/ui/icons';
 import { referencesChanged, useReferencesClient } from '../model/client';
-import { ReferenceError } from '../model/types';
-import { mediaTypeFor, sizeText } from '../model/view';
-import { refErrorText } from './actions';
+import { sizeText } from '../model/view';
+import { asRefError, refErrorText, uploadDocFile } from './actions';
 
 type Row = { file: File; purpose: string; state: 'idle' | 'busy' | 'done' | 'error'; error?: string };
 
@@ -35,15 +34,13 @@ export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; fil
       if (r.state === 'done') continue;
       set(i, { state: 'busy', error: undefined });
       try {
-        const mediaType = mediaTypeFor(r.file.name);
-        const up = await bridge.uploadBlob(new Uint8Array(await r.file.arrayBuffer()), mediaType);
-        if (!up.ok) throw new ReferenceError(up.code);
-        await client.add(projectId, { kind: 'doc', blobHash: up.hash, fileName: r.file.name, mediaType, purpose: r.purpose.trim() || undefined, needIds });
+        const doc = await uploadDocFile(bridge, { name: r.file.name, size: r.file.size, arrayBuffer: () => r.file.arrayBuffer() });
+        await client.add(projectId, { kind: 'doc', ...doc, purpose: r.purpose.trim() || undefined, needIds });
         set(i, { state: 'done' });
         ok++;
       } catch (e) {
-        const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-        set(i, { state: 'error', error: refErrorText(t as never, errorText, re.code, re.field) });
+        const re = asRefError(e);
+        set(i, { state: 'error', error: refErrorText(t as never, errorText, re.code, re.field, re.detail) });
       }
     }
     setBusy(false);

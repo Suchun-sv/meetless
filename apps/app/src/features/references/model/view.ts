@@ -52,7 +52,9 @@ export function repoTarget(input: string): { url: string } | { path: string } {
   return /^https?:\/\//i.test(v) ? { url: v } : { path: v };
 }
 
-export const DOC_TYPES = ['text/markdown', 'text/plain', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as const;
+export const DOC_TYPES = ['.md', '.markdown', '.txt', '.pdf', '.docx', 'text/markdown', 'text/plain', 'application/pdf', 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'] as const;
+/** The server's blob cap (apps/server http.ts maxBlobBytes). */
+export const MAX_DOC_MB = 200;
 export const DOC_NAME = /\.(md|markdown|txt|pdf|docx)$/i;
 
 export function mediaTypeFor(fileName: string): string {

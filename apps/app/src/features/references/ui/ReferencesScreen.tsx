@@ -7,11 +7,11 @@ import { useApp, useGo, useProjectId } from '@/state';
 import { colors, layout, space, useLayout } from '@/theme';
 import { Icon } from '../../inputs/ui/icons';
 import { REFERENCES_MODE, referencesChanged, useReferences, useReferencesClient } from '../model/client';
-import { ReferenceError, type DeletedReference, type Reference } from '../model/types';
+import type { DeletedReference, Reference } from '../model/types';
 import { bySeq, DOC_NAME, metaParts, needCodes } from '../model/view';
 import { DropAddSheet } from './DropAddSheet';
 import { useFileDrop, type Dropped } from './drop';
-import { refErrorText, useOpenReference } from './actions';
+import { asRefError, refErrorText, useOpenReference } from './actions';
 import { NeedCode, ReadOnlyBadge, SeqLabel } from './bits';
 import { AddReferenceSheet, LinkNeedsRefSheet, PurposeSheet } from './RefSheets';
 
@@ -29,8 +29,8 @@ export function useReferenceMenu(projectId: Id, onRemoved?: () => void) {
       notify('info', t('ref.removed'));
       onRemoved?.();
     } catch (e) {
-      const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-      notify('error', refErrorText(t as never, errorText, re.code, re.field));
+      const re = asRefError(e);
+      notify('error', refErrorText(t as never, errorText, re.code, re.field, re.detail));
     }
   };
   const ui = (
@@ -223,8 +223,8 @@ function DeletedSection({ projectId }: { projectId: Id }) {
       referencesChanged();
       setTick((x) => x + 1);
     } catch (e) {
-      const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-      notify('error', refErrorText(t as never, errorText, re.code, re.field));
+      const re = asRefError(e);
+      notify('error', refErrorText(t as never, errorText, re.code, re.field, re.detail));
     }
   };
   return (

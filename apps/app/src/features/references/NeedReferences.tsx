@@ -6,9 +6,9 @@ import { useApp, useGo } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { Icon } from '../inputs/ui/icons';
 import { referencesChanged, useReferences, useReferencesClient } from './model/client';
-import { ReferenceError, type Reference } from './model/types';
+import type { Reference } from './model/types';
 import { bySeq } from './model/view';
-import { refErrorText } from './ui/actions';
+import { asRefError, refErrorText } from './ui/actions';
 import { KIND_ICON, ReadOnlyBadge, SeqLabel } from './ui/bits';
 
 /**
@@ -92,8 +92,8 @@ function LinkReferencesSheet({ projectId, needId, all, onClose }: { projectId: I
       referencesChanged();
       onClose();
     } catch (e) {
-      const re = e instanceof ReferenceError ? e : new ReferenceError('NETWORK');
-      setErr(refErrorText(t as never, errorText, re.code, re.field));
+      const re = asRefError(e);
+      setErr(refErrorText(t as never, errorText, re.code, re.field, re.detail));
     } finally {
       setBusy(false);
     }

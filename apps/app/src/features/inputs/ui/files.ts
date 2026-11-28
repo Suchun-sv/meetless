@@ -8,9 +8,41 @@ export interface PickedFile {
   arrayBuffer(): Promise<ArrayBuffer>;
 }
 
-/** Opens the system file picker; null when cancelled. */
+/** Reading a picked file failed (not the network): carries the platform's message. */
+export class FileReadError extends Error {
+  readonly code = 'FILE_READ';
+}
+
+/**
+ * The bytes of a local file URI (iOS document picker, camera). expo-file-system reads it directly:
+ * RN's fetch() on a file:// URI with CJK or spaces in the name throws "Network request failed",
+ * which used to surface as 「无法连接团队同步服务」. fetch stays as the last resort.
+ */
+export async function readUriBytes(uri: string): Promise<ArrayBuffer> {
+  const tries: (() => Promise<ArrayBuffer>)[] = [
+    () => new File(uri).arrayBuffer(),
+    () => new File(encodeURI(decodeURI(uri))).arrayBuffer(),
+    () => fetch(uri).then((r) => r.arrayBuffer()),
+  ];
+  let last: unknown = null;
+  for (const t of tries) {
+    try {
+      return await t();
+    } catch (e) {
+      last = e;
+    }
+  }
+  throw new FileReadError(last instanceof Error ? last.message : String(last));
+}
+
+/**
+ * Opens the system file picker; null when cancelled. `types` are MIME types plus, on the web,
+ * extensions (`.md`): a browser's accept list may not map .md to text/markdown, and the iOS picker
+ * wants only MIME types/UTIs, so extensions are dropped there.
+ */
 export async function pickFile(types: readonly string[] | null): Promise<PickedFile | null> {
-  const r = await DocumentPicker.getDocumentAsync({ type: types ? [...types] : '*/*', copyToCacheDirectory: true, multiple: false });
+  const list = types ? (Platform.OS === 'web' ? [...types] : types.filter((x) => !x.startsWith('.'))) : null;
+  const r = await DocumentPicker.getDocumentAsync({ type: list && list.length > 0 ? list : '*/*', copyToCacheDirectory: true, multiple: false });
   if (r.canceled) return null;
   const a = r.assets[0];
   if (!a) return null;
@@ -18,7 +50,16 @@ export async function pickFile(types: readonly string[] | null): Promise<PickedF
   return {
     name: a.name,
     size: a.size ?? null,
-    arrayBuffer: () => (webFile ? webFile.arrayBuffer() : fetch(a.uri).then((x) => x.arrayBuffer())),
+    arrayBuffer: async () => {
+      if (webFile) {
+        try {
+          return await webFile.arrayBuffer();
+        } catch (e) {
+          throw new FileReadError(e instanceof Error ? e.message : String(e));
+        }
+      }
+      return readUriBytes(a.uri);
+    },
   };
 }
 

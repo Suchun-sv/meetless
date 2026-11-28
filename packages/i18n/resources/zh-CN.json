@@ -1423,5 +1423,12 @@
   "ref.drop.go": "添加 {n} 份参考",
   "ref.drop.needs": "关联需求（这几份共用）",
   "ref.drop.done": "已添加",
-  "ref.drop.added": "已添加 {n} 份参考"
+  "ref.drop.added": "已添加 {n} 份参考",
+  "ref.err.type": "不支持这种文件类型，只支持 Markdown、文本、PDF 和 Word",
+  "ref.err.empty": "文件是空的",
+  "ref.err.tooLarge": "文件太大（上限 {n} MB）",
+  "ref.err.read": "读取文件失败（{m}）",
+  "ref.err.offline": "网络断开，稍后重试",
+  "ref.err.upload": "上传失败（{m}）",
+  "ref.err.unexpected": "出错了（{m}）"
 }
