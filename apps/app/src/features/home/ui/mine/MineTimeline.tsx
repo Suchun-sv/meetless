@@ -19,7 +19,7 @@ const LINE_Y = 62;
  * picks its day; 「1月起 3 个 ›」 scrolls on. Reports the days in view (for the title and the 今天
  * button); a new `resetKey` scrolls back to today.
  */
-export function MineTimeline({ items, onPick, picked, resetKey, onView, scrollTo }: { items: AgendaItem[]; onPick: (d: IsoDate) => void; picked: IsoDate | null; resetKey: number; onView: (v: { from: IsoDate; to: IsoDate; todayVisible: boolean }) => void; scrollTo?: IsoDate | null }) {
+export function MineTimeline({ items, onPick, picked, resetKey, onView, scrollTo, nudge }: { items: AgendaItem[]; onPick: (d: IsoDate) => void; picked: IsoDate | null; resetKey: number; onView: (v: { from: IsoDate; to: IsoDate; todayVisible: boolean }) => void; scrollTo?: IsoDate | null; nudge?: { dir: 1 | -1; n: number } }) {
   const { t, today, locale } = useApp();
   const tl = timeline(items, today);
   const width = tl.days * TL_PX;
@@ -39,6 +39,15 @@ export function MineTimeline({ items, onPick, picked, resetKey, onView, scrollTo
   useEffect(() => {
     if (resetKey) ref.current?.scrollTo({ x: 0, animated: true });
   }, [resetKey]);
+  // The ‹ › buttons: most of a screen at a time.
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  useEffect(() => {
+    if (!nudge?.n) return;
+    const v = viewRef.current;
+    ref.current?.scrollTo({ x: Math.max(0, Math.min(width - v.w, v.x + nudge.dir * Math.round(v.w * 0.8))), animated: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nudge?.n]);
   // ?scroll=YYYY-MM-DD: start with that day a little in from the left edge.
   useEffect(() => {
     if (!scrollTo || !view.w) return;

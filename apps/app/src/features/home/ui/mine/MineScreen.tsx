@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useLocalSearchParams } from 'expo-router';
 import type { Id, IsoDate } from '@meetless/core';
-import { Button, Segmented, Text } from '@/components/ui';
+import { Button, Icon, Segmented, Text } from '@/components/ui';
 import { useApp, useGo } from '@/state';
 import { usePendingMaterialCount } from '@/features/inbox/model/useInbox';
 import { todayCount } from '@/state/today';
@@ -42,6 +42,7 @@ export function MineScreen() {
   const [month, setMonth] = useState(homeMonth);
   const [tlView, setTlView] = useState<{ from: IsoDate; to: IsoDate; todayVisible: boolean } | null>(null);
   const [resetKey, setResetKey] = useState(0);
+  const [nudge, setNudge] = useState<{ dir: 1 | -1; n: number }>({ dir: 1, n: 0 });
   const [picked, setPicked] = useState<IsoDate | null>(null);
   const [hl, setHl] = useState<IsoDate | null>(null);
   const [toggled, setToggled] = useState<ReadonlySet<Id>>(new Set());
@@ -163,9 +164,26 @@ export function MineScreen() {
         </View>
       </View>
       <View style={styles.vr}>
-        <Text weight="semibold" tight numberOfLines={1} style={styles.vt}>
+        <Text weight="semibold" tight numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[styles.vt, range.from.slice(0, 4) !== range.to.slice(0, 4) && styles.vtLong]}>
           {rangeTitle(range.from, range.to, today, locale)}
         </Text>
+        {/* ‹ ›: one calendar page (two weeks, or a month expanded), or most of a screen of timeline. */}
+        {(['prev', 'next'] as const).map((k) => {
+          const dir = k === 'next' ? 1 : -1;
+          return (
+            <Pressable
+              key={k}
+              accessibilityRole="button"
+              accessibilityLabel={t(k === 'next' ? 'home.v3.next' : 'home.v3.prev')}
+              hitSlop={6}
+              onPress={() => (mode === 'cal' ? turn(dir) : setNudge((v) => ({ dir, n: v.n + 1 })))}
+              style={({ pressed }) => [styles.pager, pressed && { backgroundColor: colors.hover }]}
+              testID={`mine-${k}`}
+            >
+              <Icon name={k === 'next' ? 'chevron' : 'back'} size={16} color="textSecondary" />
+            </Pressable>
+          );
+        })}
         {away ? (
           <Pressable accessibilityRole="button" onPress={goToday} style={styles.today} testID="mine-today">
             <Text weight="medium" tight style={{ fontSize: 14 }}>
@@ -173,7 +191,7 @@ export function MineScreen() {
             </Text>
           </Pressable>
         ) : null}
-        <View style={{ width: 136 }}>
+        <View style={{ width: 128, marginLeft: 4 }}>
           <Segmented<Mode>
             value={mode}
             onChange={switchMode}
@@ -187,7 +205,7 @@ export function MineScreen() {
       {mode === 'cal' ? (
         <MineCalendar items={items} page={page} onSwipe={turn} onToggle={toggleCal} onPick={pick} picked={picked} />
       ) : (
-        <MineTimeline items={items} onPick={pick} picked={picked} resetKey={resetKey} onView={setTlView} scrollTo={tlScroll} />
+        <MineTimeline items={items} onPick={pick} picked={picked} resetKey={resetKey} onView={setTlView} scrollTo={tlScroll} nudge={nudge} />
       )}
       {hl ? (
         <View style={styles.pin}>
@@ -219,9 +237,12 @@ const styles = StyleSheet.create({
   hd: { paddingHorizontal: space[5] },
   h1: { fontSize: 26, lineHeight: 31, letterSpacing: -0.52 },
   sub: { fontSize: 15, lineHeight: 22, marginTop: 3 },
-  vr: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingTop: 12, paddingBottom: 6, paddingHorizontal: space[5] },
-  vt: { flex: 1, fontSize: 16, letterSpacing: -0.45 },
-  today: { backgroundColor: colors.surface, borderRadius: 9, paddingHorizontal: 9, height: 32, justifyContent: 'center' },
+  vr: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingTop: 12, paddingBottom: 6, paddingHorizontal: space[5] },
+  vt: { flex: 1, fontSize: 15, letterSpacing: -0.45 },
+  // Across a year the title is smaller, so 「2026年12月 – 2027年1月」 stays on one line with its years.
+  vtLong: { fontSize: 12.5, letterSpacing: -0.3 },
+  pager: { width: 22, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  today: { backgroundColor: colors.surface, borderRadius: 9, paddingHorizontal: 8, height: 32, justifyContent: 'center', marginLeft: 2 },
   pin: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space[5], backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
   empty: { paddingHorizontal: space[5], paddingTop: space[4], gap: space[3], alignItems: 'flex-start' },
 });

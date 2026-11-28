@@ -1,5 +1,5 @@
-import { useMemo, useRef } from 'react';
-import { PanResponder, Pressable, StyleSheet, View } from 'react-native';
+import { useEffect, useMemo, useRef } from 'react';
+import { PanResponder, Platform, Pressable, StyleSheet, View } from 'react-native';
 import type { IsoDate } from '@meetless/core';
 import { Icon, Text } from '@/components/ui';
 import { useApp } from '@/state';
@@ -12,8 +12,8 @@ import { Stripes } from './parts';
 const OUT = colors.otherMonth;
 
 /**
- * Mon to Sun, one page at a time: two weeks collapsed, a month expanded; swipe left or right to
- * turn the page (the list stays put). Today is a filled dark circle, a picked day gets a ring; a
+ * Mon to Sun, one page at a time: two weeks collapsed, a month expanded; swipe, the ‹ › buttons,
+ * a trackpad's sideways scroll or ← → turn the page (the list stays put). Today is a filled dark circle, a picked day gets a ring; a
  * deadline day has a dot per deadline (three and a 「+」 at most) and, when overdue or within a
  * week, a red or orange tint; the 1st reads 「1月」; spans run as a striped strip.
  */
@@ -34,9 +34,43 @@ export function MineCalendar({ items, page, onSwipe, onToggle, onPick, picked }:
       }),
     [],
   );
+  // Web: a trackpad's sideways scroll turns one page (debounced), and so do ← → while focus is in the calendar.
+  const box = useRef<View>(null);
+  useEffect(() => {
+    if (Platform.OS !== 'web') return;
+    const el = box.current as unknown as HTMLElement | null;
+    if (!el?.addEventListener) return;
+    el.tabIndex = 0;
+    let acc = 0;
+    let last = 0;
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) <= Math.abs(e.deltaY)) return;
+      e.preventDefault();
+      acc += e.deltaX;
+      const now = Date.now();
+      if (Math.abs(acc) > 40 && now - last > 450) {
+        swipe.current(acc > 0 ? 1 : -1);
+        last = now;
+        acc = 0;
+      }
+      if (now - last > 450) acc = Math.sign(acc) * Math.min(Math.abs(acc), 60);
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+        e.preventDefault();
+        swipe.current(e.key === 'ArrowRight' ? 1 : -1);
+      }
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    el.addEventListener('keydown', key);
+    return () => {
+      el.removeEventListener('wheel', wheel);
+      el.removeEventListener('keydown', key);
+    };
+  }, []);
   const expanded = page.kind === 'month';
   return (
-    <View style={styles.wrap} testID="mine-calendar">
+    <View ref={box} style={styles.wrap} testID="mine-calendar">
       <View style={styles.row}>
         {t('home.v3.wd')
           .split(',')

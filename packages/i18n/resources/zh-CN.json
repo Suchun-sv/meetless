@@ -1006,6 +1006,8 @@
   "home.v3.expand": "展开到 5 周",
   "home.v3.collapse": "收起",
   "home.v3.back": "回到今天",
+  "home.v3.prev": "上一页",
+  "home.v3.next": "下一页",
   "rv.suggest": "建议放进",
   "rv.suggestNew": "建议新建项目",
   "rv.read": "读完 {n} 页",

@@ -1006,6 +1006,8 @@
   "home.v3.expand": "Show 5 weeks",
   "home.v3.collapse": "Show 2 weeks",
   "home.v3.back": "Back to today",
+  "home.v3.prev": "Previous",
+  "home.v3.next": "Next",
   "rv.suggest": "Suggested project",
   "rv.suggestNew": "Suggest a new project",
   "rv.read": "Read {n} pages",
