@@ -1,4 +1,4 @@
-import { clip, noDots, type Id, type IsoDate, type State } from '@meetless/core';
+import { clip, noDots, type Id, type IsoDate, type State, type WorkItem } from '@meetless/core';
 import type { MessageKey, Translator } from '@meetless/i18n';
 import { requesterLabel } from '@renderer/inputs/model';
 import { flowNodes, type FlowItem, type FlowNode } from '@renderer/needs/lineage';
@@ -104,11 +104,23 @@ function sceneOf(t: Translator['t'], live: State, projectId: Id, node: FlowNode)
   };
 }
 
+/**
+ * Work that an undone inbox commit left behind: its need is gone, or the need came from an input
+ * that was taken back (`removed`). Such work is no longer part of the project's story.
+ */
+export function takenBack(live: State, w: WorkItem): boolean {
+  if (!w.needId) return false;
+  const n = live.needs[w.needId];
+  if (!n) return true;
+  const src = n.source.inputId ? live.inputs[n.source.inputId] : undefined;
+  return !!src?.removed;
+}
+
 /** Reported work as 「Agent 回报」 scenes: who (and through which agent), the report, the need it moved. */
 function reportScenes(t: Translator['t'], live: State, projectId: Id): TrailScene[] {
   const out: TrailScene[] = [];
   for (const w of Object.values(live.work)) {
-    if (w.projectId !== projectId || w.capture || w.ignored) continue;
+    if (w.projectId !== projectId || w.capture || w.ignored || takenBack(live, w)) continue;
     const who = noDots(live.users[w.by]?.displayName ?? w.by);
     const via = w.via?.client ? clientName(w.via.client) : null;
     const n = w.needId ? live.needs[w.needId] : undefined;

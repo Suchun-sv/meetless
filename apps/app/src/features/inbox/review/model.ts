@@ -162,7 +162,8 @@ export function commitBody(plan: readonly ItemPlan[], form: NewProjectForm | nul
       ...(action === 'merge' && p.item.duplicateOf ? { mergeInto: p.item.duplicateOf } : {}),
       ...(p.item.conflict ? { conflict: d === 'keep' ? ('keep' as const) : ('apply' as const) } : {}),
       // A new deadline only when asked for: the switch, or a date picked by hand (an explicit choice).
-      ...('projectId' in p.target && p.item.createsRound && (p.createRound || p.due !== undefined) ? { createRound: true } : {}),
+      // Only new items: a revision or a merge changes an existing need, so S ignores createRound there (v3 59a65dc).
+      ...('projectId' in p.target && p.item.createsRound && p.item.type !== 'rev' && !p.item.duplicateOf && (p.createRound || p.due !== undefined) ? { createRound: true } : {}),
     };
   });
   const toNew = items.some((i) => 'newProject' in i.target && i.action !== 'skip');
@@ -174,7 +175,7 @@ export function commitBody(plan: readonly ItemPlan[], form: NewProjectForm | nul
 
 /** The dates that would need a new deadline in an existing project (one-tap accept leaves them under the current deadline). */
 export function newRoundDates(plan: readonly ItemPlan[]): IsoDate[] {
-  return [...new Set(plan.filter((p) => 'projectId' in p.target && p.item.createsRound && !p.createRound).map((p) => p.item.createsRound!.due))].sort();
+  return [...new Set(plan.filter((p) => 'projectId' in p.target && p.item.createsRound && p.item.type !== 'rev' && !p.item.duplicateOf && !p.createRound).map((p) => p.item.createsRound!.due))].sort();
 }
 
 /** How many items the commit actually takes (not skipped), and into how many places. */

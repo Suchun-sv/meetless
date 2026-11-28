@@ -24,7 +24,7 @@ type UndoStep =
   | { t: 'need'; needId: Id; kind: 'ext' | 'hyp' }
   | { t: 'work'; workId: Id }
   | { t: 'moved'; needId: Id; roundId: Id | null }
-  | { t: 'revised'; needId: Id; prev: string }
+  | { t: 'revised'; needId: Id; prev: string; revisionId: Id }
   | { t: 'round'; roundId: Id }
   | { t: 'input'; inputId: Id; scene: Scene }
   | { t: 'project'; projectId: Id };
@@ -498,7 +498,8 @@ export class InboxManager {
     await sleep(STEP_MS);
     // A due date with no deadline on that day in the item's project would create one: said in advance (createsRound).
     m.items = routed.items.map((it) => {
-      if (!it.due || it.conflict) return it;
+      // Only a new need can make a deadline: a revision or a duplicate changes an existing one (a date change there is a due conflict).
+      if (!it.due || it.conflict || it.type === 'rev' || it.duplicateOf) return it;
       const has = it.projectId
         ? projectRounds(view, it.projectId).some((r) => r.due === it.due && r.status !== 'delivered' && !r.span)
         : m.routing?.newProject?.firstRound?.due === it.due;
@@ -594,10 +595,12 @@ export class InboxManager {
     let revised = 0;
     const projectIds = new Set<Id>();
     /** Before a revision goes in: what the need said, for undo. */
-    const noteRevision = (needId: Id | null | undefined) => {
+    const noteRevision = (needId: Id | null | undefined, inputId: Id, extractId: Id) => {
       const n = needId ? this.deps.service.view(userId).needs[needId] : null;
       if (!n) return;
-      plan.push({ t: 'revised', needId: n.id, prev: (n.kind === 'ext' ? n.accept : n.expect) ?? n.title });
+      // Accepting a revision adds revision `${inputId}:${extractId}` and a work item of the same id on the need.
+      plan.push({ t: 'revised', needId: n.id, prev: (n.kind === 'ext' ? n.accept : n.expect) ?? n.title, revisionId: `${inputId}:${extractId}` });
+      plan.push({ t: 'work', workId: `${inputId}:${extractId}` });
       revised++;
     };
     try {
@@ -643,10 +646,10 @@ export class InboxManager {
             const due = a.due !== undefined ? a.due : x.due;
             const roundId = due ? await this.roundFor(userId, input.projectId, due, x.text, made, a.createRound === true, plan) : null;
             await this.submit(userId, { type: 'extract.accepted', payload: { inputId: input.id, extractId: x.id, needId, ...(roundId ? { roundId } : {}) } } as Command);
-            plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' });
+            plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' }, { t: 'work', workId: `${input.id}:${x.id}` });
             created++;
           } else {
-            if (x.type === 'rev') noteRevision(x.needId);
+            if (x.type === 'rev') noteRevision(x.needId, input.id, x.id);
             await this.submit(userId, { type: 'extract.accepted', payload: { inputId: input.id, extractId: x.id } } as Command);
           }
         }
@@ -718,10 +721,10 @@ export class InboxManager {
               const needId = `n-${randomUUID()}`;
               const roundId = x.due ? await this.roundFor(userId, pid, x.due, it.text, made, a.createRound === true, plan) : null;
               await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id, needId, ...(roundId ? { roundId } : {}) } } as Command);
-              plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' });
+              plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' }, { t: 'work', workId: `${inputId}:${x.id}` });
               created++;
             } else {
-              if (x.type === 'rev') noteRevision(x.needId);
+              if (x.type === 'rev') noteRevision(x.needId, inputId, x.id);
               await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id } } as Command);
             }
           }
@@ -770,12 +773,16 @@ export class InboxManager {
       if (step.t === 'need') {
         await this.submit(userId, { type: 'need.status_set', payload: { needId: step.needId, status: step.kind === 'hyp' ? 'parked' : 'dropped' } } as Command);
       } else if (step.t === 'work') {
-        await this.submit(userId, { type: 'work.ignored', payload: { workId: step.workId } } as Command);
+        // The work item the batch put on a need (its source in 脉络): ignored, unless it already is.
+        await this.submit(userId, { type: 'work.ignored', payload: { workId: step.workId } } as Command).catch((e: unknown) => this.deps.cfg.print(`inbox undo: work ${step.workId} kept (${(e as Error).message})`));
       } else if (step.t === 'moved') {
         await this.submit(userId, { type: 'need.updated', payload: { needId: step.needId, roundId: step.roundId } } as Command);
       } else if (step.t === 'revised') {
-        // A revision is taken back by another one that restores the text.
-        await this.submit(userId, { type: 'need.revised', payload: { needId: step.needId, revisionId: `undo-${randomUUID()}`, text: step.prev, why: '撤销收进来的修订', date: this.today() } } as Command);
+        // The batch's revision is retracted (gone from the history); if another came after it, a new one restores the text.
+        const payload = { needId: step.needId, revisionId: `undo-${randomUUID()}`, text: step.prev, why: '撤销收进来的修订', date: this.today() };
+        await this.submit(userId, { type: 'need.revised', payload: { ...payload, retracts: step.revisionId } } as Command).catch(() =>
+          this.submit(userId, { type: 'need.revised', payload: { ...payload, revisionId: `undo-${randomUUID()}` } } as Command),
+        );
       } else if (step.t === 'project') projects.push(step.projectId);
     }
     for (const step of later) {

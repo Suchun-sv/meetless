@@ -207,7 +207,7 @@ function ItemCard({ p, set, busy }: { p: ItemPlan; set: (patch: Partial<ItemPlan
           </Text>
         </View>
       ) : null}
-      {i.createsRound && 'projectId' in p.target ? (
+      {i.createsRound && i.type !== 'rev' && !i.duplicateOf && 'projectId' in p.target ? (
         <Pressable
           testID="rv-new-round"
           accessibilityRole="switch"

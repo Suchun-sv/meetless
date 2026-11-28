@@ -608,6 +608,16 @@ const handlers: Handlers = {
     const p = e.payload;
     const n = visible(s.needs, p.needId, 'need', e.actorId);
     requireMember(s, n.projectId, e.actorId);
+    if (p.retracts !== undefined) {
+      // Only the latest revision can be taken back: anything later was built on it.
+      const last = n.revisions[n.revisions.length - 1];
+      if (!last || last.id !== p.retracts) throw new DomainError('INVALID_STATE_TRANSITION', 'only the latest revision can be retracted');
+      n.revisions.pop();
+      if (n.kind === 'ext') n.accept = text(p.text, 'text');
+      else n.expect = text(p.text, 'text');
+      n.updatedSeq = e.seq;
+      return;
+    }
     revise(s, n, e, { id: text(p.revisionId, 'revisionId'), text: text(p.text, 'text'), why: text(p.why, 'why', 'REASON_REQUIRED'), date: date(p.date, 'date') });
   },
   'need.updated': (s, e) => {

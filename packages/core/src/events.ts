@@ -92,7 +92,11 @@ export interface EventPayloads {
     private?: boolean;
   };
   /** A revision bumps the context version (1 + number of revisions). */
-  'need.revised': { needId: Id; revisionId: Id; text: string; why: string; date: IsoDate };
+  /**
+   * With `retracts` (the latest revision's id): takes that revision back instead of adding one; the
+   * need's text becomes `text` again. Clients that do not know the field see an ordinary revision.
+   */
+  'need.revised': { needId: Id; revisionId: Id; text: string; why: string; date: IsoDate; retracts?: Id };
   'need.updated': { needId: Id; title?: string; roundId?: Id | null; ownerId?: Id | null; parentId?: Id | null; fromRoundId?: Id | null };
   'need.status_set': { needId: Id; status: NeedStatus; verdict?: string | null };
   /** Private -> project. The service fills `snapshot` from its own state; others create the need from it. */

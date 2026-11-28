@@ -3,7 +3,7 @@ import type { MessageKey, Translator } from '@meetless/i18n';
 import { requesterLabel } from '@renderer/inputs/model';
 import type { Target } from '../../chat/model/target';
 import type { IconName } from '../../chat/ui/icons';
-import { clientName } from './trail';
+import { clientName, takenBack } from './trail';
 
 /*
  * 07 单条需求的来龙去脉 (mobile-v1): one need's story, oldest first: 提出 (its source), each 改版,
@@ -37,6 +37,9 @@ export interface NeedTrailView {
   steps: TrailStep[];
 }
 
+/** 「“…”」 around a quote, unless it already carries its own quotation marks. */
+const quoted = (s: string) => (/^[“"「『]/.test(s.trim()) ? s.trim() : `“${s.trim()}”`);
+
 const SRC_ICON: Partial<Record<SourceKind, IconName>> = { meeting: 'users', chat: 'chat', mail: 'mail', doc: 'file', file: 'file', agent: 'bot', commit: 'file', exp: 'file' };
 
 export function needTrail(t: Translator['t'], live: State, projectId: Id, needId: Id, today: IsoDate, fmtDay: (d: IsoDate) => string): NeedTrailView | null {
@@ -55,7 +58,7 @@ export function needTrail(t: Translator['t'], live: State, projectId: Id, needId
     icon: SRC_ICON[n.source.src] ?? 'file',
     meta: [fmtDay(n.source.date), noDots(n.source.ref), by ?? ''].filter(Boolean),
     what: t('lnv.raised'),
-    quote: n.source.quote ? `“${noDots(n.source.quote)}”` : null,
+    quote: n.source.quote ? quoted(noDots(n.source.quote)) : null,
     why: n.accept ? t('lnv.accept', { text: noDots(n.accept) }) : n.expect ? t('lnv.expect', { text: noDots(n.expect) }) : null,
     source: inputTarget(n.source.inputId),
     folds: false,
@@ -70,7 +73,7 @@ export function needTrail(t: Translator['t'], live: State, projectId: Id, needId
       icon: input?.scene === 'chat' ? 'chat' : input?.scene === 'mail' ? 'mail' : input?.scene === 'meeting' ? 'users' : 'file',
       meta: [fmtDay(r.date), input ? noDots(input.title) : '', who(r.by)].filter(Boolean),
       what: t('lnv.revised', { v: r.version, text: noDots(r.text) }),
-      quote: r.why ? `“${noDots(r.why)}”` : null,
+      quote: r.why ? quoted(noDots(r.why)) : null,
       why: null,
       source: inputTarget(r.inputId),
       folds: false,
@@ -97,7 +100,7 @@ export function needTrail(t: Translator['t'], live: State, projectId: Id, needId
   // Reported work: one step per day and reporter; several on one day read 「回报 N 次」.
   const reports = new Map<string, { date: IsoDate; seq: number; by: Id; via: string | null; texts: string[] }>();
   for (const w of Object.values(live.work)) {
-    if (w.needId !== needId || w.capture || w.ignored) continue;
+    if (w.needId !== needId || w.capture || w.ignored || takenBack(live, w)) continue;
     const k = `${w.date}|${w.by}`;
     const cur = reports.get(k) ?? { date: w.date, seq: w.seq, by: w.by, via: w.via?.client ? clientName(w.via.client) : null, texts: [] };
     cur.texts.push(noDots(w.text));
@@ -112,7 +115,7 @@ export function needTrail(t: Translator['t'], live: State, projectId: Id, needId
       icon: 'bot',
       meta: [fmtDay(r.date), r.via ? t('lnv.via', { who: who(r.by), via: r.via }) : who(r.by)],
       what: r.texts.length > 1 ? t('lnv.reportN', { n: r.texts.length }) : t('lnv.reported'),
-      quote: `“${r.texts.join('\n')}”`,
+      quote: quoted(r.texts.join('\n')),
       why: null,
       source: null,
       folds: false,
