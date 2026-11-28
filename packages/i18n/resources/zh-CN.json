@@ -907,6 +907,8 @@
   "xp.check": "标为完成",
   "xp.uncheck": "撤回完成",
   "xp.pasteOffer": "粘贴刚复制的内容？",
+  "xp.inboxAnalyzer": "需求分析",
+  "xp.inboxAnalyzerHint": "收进来的材料由谁来读。Claude Code 出错或超时时自动改用 DeepSeek。",
   "need.next": "下一步",
   "need.notStarted": "{code} 还没开始",
   "need.others": "其他截止",
@@ -1135,5 +1137,18 @@
   "inb.src.drop": "拖进来",
   "inb.src.share": "分享",
   "rv.newRound": "新建截止 {d}",
-  "rv.facts.noRound": "{d} 还没有截止，先放进当前截止"
+  "rv.facts.noRound": "{d} 还没有截止，先放进当前截止",
+  "rv.picker.search": "搜索项目",
+  "rv.picker.suggest": "建议",
+  "rv.picker.all": "全部项目",
+  "rv.picker.archived": "已归档 {n} 个",
+  "rv.picker.noRound": "还没有截止",
+  "rv.rerouting": "正在按 {name} 重新比对",
+  "rv.deepseek": "这次用 DeepSeek 分析",
+  "inb.elapsed": "已用 {n} 秒",
+  "inb.byDeepseek": "这次用 DeepSeek 分析",
+  "cc.tool.projects": "查看你的项目",
+  "cc.tool.needs": "查看 {what} 的需求",
+  "cc.tool.need": "查看需求 {what}",
+  "cc.tool.artifact": "读取产物 {what}"
 }

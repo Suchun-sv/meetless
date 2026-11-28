@@ -3,7 +3,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { CLIENT_HEADER, MCP_PATH, MCP_TOOLS, requestParts, type ApiErrorBody, type McpToolName } from '@meetless/api';
+import { CLIENT_HEADER, MCP_PATH, MCP_TOOLS, MCP_WRITE_TOOLS, requestParts, type ApiErrorBody, type McpToolName } from '@meetless/api';
 import { stripFrontMatter } from '../accounts/guide';
 import { z } from 'zod';
 import type { Id } from '@meetless/core';
@@ -66,12 +66,20 @@ async function runTool(app: FastifyInstance, tool: McpToolName, args: Record<str
  * `remember` or `recall`) and the skill body (front matter stripped) as `instructions`
  * (contract §12.1's "optionally pass the skill body as the MCP server's instructions").
  */
-function mcpServerFor(app: FastifyInstance, fwd: Forward, instructions: string, cc: { projectId: Id; manager: CcManager } | null): McpServer {
+function mcpServerFor(app: FastifyInstance, fwd: Forward, instructions: string, cc: { projectId: Id; manager: CcManager } | null, readOnly = false): McpServer {
   const server = new McpServer({ name: 'meetless', version: VERSION }, { instructions });
-  for (const tool of MCP_TOOLS) {
+  // A read-only token (the inbox's analysis) gets the reading tools only, plus the list of its projects.
+  for (const tool of MCP_TOOLS.filter((t) => !readOnly || !MCP_WRITE_TOOLS.has(t))) {
     server.registerTool(tool, { description: TOOL_DESCRIPTION[tool], inputSchema: TOOL_INPUT[tool] }, (args: Record<string, unknown>) =>
       runTool(app, tool, args, fwd),
     );
+  }
+  if (readOnly) {
+    server.registerTool('list_projects', { description: 'The projects this user belongs to: id, name.', inputSchema: {} }, async () => {
+      const headers: Record<string, string> = { authorization: fwd.authorization };
+      const res = await app.inject({ method: 'GET', url: '/v1/projects', headers, remoteAddress: fwd.ip });
+      return res.statusCode === 200 ? { content: [{ type: 'text', text: res.body }] } : toolError('INTERNAL');
+    });
   }
   // A project's own Claude Code session (its project-scoped token): its --permission-prompt-tool.
   // Held open until the project owner answers in the app (ten minutes at most).
@@ -122,8 +130,9 @@ export function registerMcp(app: FastifyInstance, deps: ApiDeps): void {
     },
     handler: async (req, reply) => {
       const fwd: Forward = { authorization: req.headers.authorization ?? '', client: firstHeader(req.headers[CLIENT_HEADER]), ip: req.ip };
-      const scope = principals.get(req)?.projectId;
-      const server = mcpServerFor(app, fwd, instructions, scope && deps.cc ? { projectId: scope, manager: deps.cc } : null);
+      const p = principals.get(req);
+      const scope = p?.projectId;
+      const server = mcpServerFor(app, fwd, instructions, scope && deps.cc ? { projectId: scope, manager: deps.cc } : null, p?.readOnly === true);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       reply.hijack();
       let closed = false;

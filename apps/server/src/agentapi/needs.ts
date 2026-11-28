@@ -1,4 +1,4 @@
-import { currentRound, DomainError, needByCode, needLink, needVersion, projectNeeds, projectRounds, userName } from '@meetless/core';
+import { currentDeadline, DomainError, needByCode, needLink, needVersion, projectNeeds, projectRounds, userName } from '@meetless/core';
 import type { Id, Need, State } from '@meetless/core';
 import type { ApiRequest, NeedSummary } from '@meetless/api';
 import { ApiError } from '../api/frame';
@@ -31,7 +31,7 @@ export function listNeeds(view: State, req: ApiRequest<'needs.list'>): NeedSumma
   if (kind) needs = needs.filter((n) => n.kind === kind);
   if (status) needs = needs.filter((n) => n.status === status);
   if (r !== undefined) {
-    const round = r === 'current' ? currentRound(view, req.projectId) : (projectRounds(view, req.projectId).find((x) => x.n === r) ?? null);
+    const round = r === 'current' ? currentDeadline(view, req.projectId) : (projectRounds(view, req.projectId).find((x) => x.n === r) ?? null);
     needs = round ? needs.filter((n) => n.roundId === round.id) : [];
   }
   return needs.map((n) => ({

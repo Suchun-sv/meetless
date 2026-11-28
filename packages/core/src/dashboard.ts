@@ -1,5 +1,5 @@
-import { currentRound, needVersion } from './reducer';
-import { handoffStaleness, inputStatus, isOpen, openConflicts, openProposals, projectInputs, projectNeeds, projectWork, questionId, rolesOf, toConfirm } from './queries';
+import { needVersion } from './reducer';
+import { currentDeadline, handoffStaleness, inputStatus, isOpen, openConflicts, openProposals, projectInputs, projectNeeds, projectWork, questionId, rolesOf, toConfirm } from './queries';
 import { daysBetween } from './text';
 import {
   CLOSED_STATUSES,
@@ -69,7 +69,7 @@ export function cardsFor(s: State, userId: Id, scope: Id): { cards: CardId[]; re
 }
 
 export function progressCard(s: State, projectId: Id, today: string): ProgressCard {
-  const r = currentRound(s, projectId);
+  const r = currentDeadline(s, projectId);
   const needs = projectNeeds(s, projectId).filter((n) => shared(n) && r && n.roundId === r.id);
   const ext = needs.filter((n) => n.kind === 'ext' && n.status !== 'dropped');
   const done = ext.filter((n) => n.status === 'met').length;
@@ -102,7 +102,7 @@ export function riskList(s: State, userId: Id, projectId: Id, today: string): Ri
   if (pr) out.push({ tone: 'violet', code: 'proposal', projectId, n: pr, go: 'confirm' });
   const inp = projectInputs(s, projectId).filter((i) => i.privateTo === null && inputStatus(i) === 'pending').length;
   if (inp) out.push({ tone: 'gray', code: 'inputs', projectId, n: inp, go: 'inputs' });
-  const r = currentRound(s, projectId);
+  const r = currentDeadline(s, projectId);
   if (r && !r.span) {
     const left = daysBetween(today, r.due);
     if (left <= 5) {
@@ -134,7 +134,7 @@ export function membersCard(s: State, projectId: Id): MemberRow[] {
 
 /** Delivery readiness: the current round's shared external needs with their status. */
 export function deliveryCard(s: State, projectId: Id): { round: Round | null; lines: { needId: Id; status: NeedStatus }[] } {
-  const r = currentRound(s, projectId);
+  const r = currentDeadline(s, projectId);
   if (!r) return { round: null, lines: [] };
   return { round: r, lines: projectNeeds(s, projectId).filter((n) => shared(n) && n.roundId === r.id && n.kind === 'ext').map((n) => ({ needId: n.id, status: n.status })) };
 }
@@ -208,7 +208,7 @@ export function homeItems(s: State, userId: Id, today: string): HomeItems {
       }
     }
     for (const n of projectNeeds(s, pid)) if (n.ownerId === userId && !CLOSED_STATUSES.has(n.status)) out.mine.push({ projectId: pid, needId: n.id });
-    const r = currentRound(s, pid);
+    const r = currentDeadline(s, pid);
     if (r && !r.span) out.due.push({ projectId: pid, roundId: r.id, daysLeft: daysBetween(today, r.due) });
   }
   out.due.sort((a, b) => a.daysLeft - b.daysLeft);

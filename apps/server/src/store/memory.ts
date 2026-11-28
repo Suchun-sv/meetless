@@ -149,6 +149,17 @@ export class MemoryAccountStore implements AccountStore {
     this.inboxRows.delete(id);
   }
 
+  private settings = new Map<Id, Record<string, unknown>>();
+
+  async userSettings(userId: Id): Promise<Record<string, unknown> | null> {
+    const d = this.settings.get(userId);
+    return d ? structuredClone(d) : null;
+  }
+
+  async putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void> {
+    this.settings.set(userId, structuredClone(doc));
+  }
+
   async ccProject(projectId: Id): Promise<CcProjectRow | null> {
     const r = this.cc.get(projectId);
     return r ? { ...r } : null;

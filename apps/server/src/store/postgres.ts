@@ -131,6 +131,12 @@ const MIGRATIONS: string[] = [
      doc jsonb not null
    );
    create index ml_inbox_user on ml_inbox (user_id, created_at desc);`,
+  // Read-only agent tokens (the inbox's Claude Code analysis) and per-user settings.
+  `alter table ml_tokens add column read_only boolean not null default false;
+   create table ml_user_settings (
+     user_id text primary key,
+     doc jsonb not null
+   );`,
 ];
 
 const MIGRATION_LOCK = 7_211_001;
@@ -401,8 +407,9 @@ type TokenDbRow = {
   last_used_at: Date | null;
   revoked_at: Date | null;
   project_id: string | null;
+  read_only: boolean;
 };
-const TOKEN_COLS = 'id, kind, user_id, label, token_hash, created_at, last_used_at, revoked_at, project_id';
+const TOKEN_COLS = 'id, kind, user_id, label, token_hash, created_at, last_used_at, revoked_at, project_id, read_only';
 const toTokenRow = (r: TokenDbRow): TokenRow => ({
   id: r.id,
   kind: r.kind,
@@ -413,6 +420,7 @@ const toTokenRow = (r: TokenDbRow): TokenRow => ({
   lastUsedAt: r.last_used_at ? r.last_used_at.toISOString() : null,
   revokedAt: r.revoked_at ? r.revoked_at.toISOString() : null,
   projectId: r.project_id,
+  readOnly: r.read_only,
 });
 
 type AgentCallDbRow = {
@@ -513,8 +521,8 @@ export class PgAccountStore implements AccountStore {
 
   async createToken(r: TokenRow): Promise<void> {
     await this.pool.query(
-      `insert into ${this.t}.ml_tokens (${TOKEN_COLS}) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-      [r.id, r.kind, r.userId, r.label, r.tokenHash, r.createdAt, r.lastUsedAt, r.revokedAt, r.projectId ?? null],
+      `insert into ${this.t}.ml_tokens (${TOKEN_COLS}) values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+      [r.id, r.kind, r.userId, r.label, r.tokenHash, r.createdAt, r.lastUsedAt, r.revokedAt, r.projectId ?? null, r.readOnly === true],
     );
   }
 
@@ -589,6 +597,18 @@ export class PgAccountStore implements AccountStore {
 
   async deleteInbox(id: string): Promise<void> {
     await this.pool.query(`delete from ${this.t}.ml_inbox where id = $1`, [id]);
+  }
+
+  async userSettings(userId: Id): Promise<Record<string, unknown> | null> {
+    const r = await this.pool.query<{ doc: Record<string, unknown> }>(`select doc from ${this.t}.ml_user_settings where user_id = $1`, [userId]);
+    return r.rows[0]?.doc ?? null;
+  }
+
+  async putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void> {
+    await this.pool.query(
+      `insert into ${this.t}.ml_user_settings (user_id, doc) values ($1, $2) on conflict (user_id) do update set doc = excluded.doc`,
+      [userId, JSON.stringify(doc)],
+    );
   }
 
   async ccSessions(projectId: Id): Promise<CcSessionRow[]> {

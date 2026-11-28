@@ -8,11 +8,15 @@ import { LANG_LABEL, SUPPORTED_LOCALES } from '@/i18n';
 import { displayName, myProjects, useApp, useGo } from '@/state';
 import { space } from '@/theme';
 import { Row, SectionLabel } from '../../inputs/ui/common';
+import { useLayout } from '@/theme';
+import { InboxAnalyzerRow } from './InboxAnalyzerRow';
 import { calloutPrimaryKey, signOutKey, updateBlock, type CalloutModel, type Platform as P } from '../model';
 
 /** 设置: who is signed in, language, version and update status, sign out. */
 export function SettingsScreen() {
   const { live, me, t, locale, setLocale, bridge, signOut, fmtClock } = useApp();
+  // Phones: the shell draws the large title 「设置」; the page adds none of its own.
+  const { phone } = useLayout();
   const go = useGo();
   const platform: P = IS_DESKTOP ? 'desktop' : Platform.OS === 'web' ? 'web' : 'ios';
   const updates = hasCapability('appUpdates');
@@ -42,7 +46,7 @@ export function SettingsScreen() {
   const block = updateBlock(updates && update ? 'desktop' : platform === 'desktop' ? 'web' : platform, { appVersion: Constants.expoConfig?.version ?? null, update, newBuild }, fmtClock);
 
   return (
-    <Screen title={t('xp.settings')}>
+    <Screen title={phone ? undefined : t('xp.settings')}>
       <View style={{ gap: space[4] }} testID="page-settings">
         <SectionLabel>{t('set.account')}</SectionLabel>
         <Card>
@@ -62,6 +66,8 @@ export function SettingsScreen() {
 
         <SectionLabel>{t('user.language')}</SectionLabel>
         <Segmented value={locale} onChange={setLocale} accessibilityLabel={t('user.language')} options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LANG_LABEL[l] }))} />
+
+        <InboxAnalyzerRow />
 
         <SectionLabel>{t('set.version')}</SectionLabel>
         <Card testID="update">

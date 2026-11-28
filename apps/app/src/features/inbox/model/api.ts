@@ -37,8 +37,26 @@ export interface InboxItem {
   [k: string]: unknown;
 }
 
+/** One tool call of the analysis (Claude Code): shown as a grey line in the block of its stage. */
+export interface InboxStep {
+  id: string;
+  /** The raw tool name: 'Read', 'mcp__meetless__list_needs', 'mcp__meetless__search'… */
+  tool: string;
+  summary: string;
+  stage: Exclude<Stage, 'done'>;
+  /** Null while it runs. */
+  ok: boolean | null;
+  at?: string;
+}
+
 export interface InboxMaterial extends InboxCard {
   rev: number;
+  /** Who analysed it; `deepseek` with a reason when the server fell back from Claude Code. */
+  analyzer?: 'claude-code' | 'deepseek';
+  fallbackReason?: string;
+  steps?: InboxStep[];
+  /** The server's own words for what is happening now, when it sends them. */
+  stageText?: string;
   sizeBytes?: number;
   pages?: number;
   summary?: string;
@@ -137,3 +155,22 @@ export const removeMaterial = (api: ApiFn, materialId: string) => call<{ ok: tru
 
 /** Seeds the mock with the signed-in user's projects so its suggestions name real ones. */
 export const seedMockProjects = (ids: string[]) => mockInbox.seed(ids);
+
+// ---------------------------------------------------------------- A2 (review): the user picks the project
+/**
+ * S's `inbox.reroute`: move all items (or `itemIds`) to `projectId` or a new project; the server re-checks
+ * them against it (no re-extraction). Resolves with the material once its `stage` is 'done' again.
+ */
+export async function rerouteMaterial(
+  api: ApiFn,
+  materialId: string,
+  body: { projectId?: string; newProject?: { name?: string }; itemIds?: string[] },
+): Promise<InboxMaterial> {
+  let { rev } = await call<{ rev: number }>(api, 'inbox.reroute', { materialId, ...body });
+  for (let i = 0; i < 10; i++) {
+    const m = await getMaterial(api, materialId, rev - 1);
+    if (m.stage === 'done' || m.stage === undefined) return m;
+    rev = m.rev + 1;
+  }
+  return getMaterial(api, materialId);
+}

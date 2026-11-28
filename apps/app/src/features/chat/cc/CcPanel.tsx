@@ -14,7 +14,7 @@ import type { CcSession } from './useCcSession';
  * failed turn gets the red style). `answer` marks a step whose permission was answered. A tap shows
  * the tool name, its full argument and the error.
  */
-function ToolRow({ name, summary, ok, error, answer }: { name: string; summary: string; ok: boolean | null; error?: string; answer?: 'allow' | 'deny' }) {
+export function ToolRow({ name, summary, ok, error, answer }: { name: string; summary: string; ok: boolean | null; error?: string; answer?: 'allow' | 'deny' }) {
   const { t } = useApp();
   const [open, setOpen] = useState(false);
   const line = toolLine(t, name, summary);

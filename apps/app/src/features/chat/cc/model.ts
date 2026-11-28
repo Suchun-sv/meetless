@@ -68,9 +68,20 @@ const VERB: Record<string, MessageKey> = {
   TodoWrite: 'cc.tool.todo',
 };
 
-/** 「读取 materials/…」「运行 ls」「查项目记录 needs_list」: a tool step as one short line. */
+/** The meetless MCP tools in words: 「查看你的项目」「查看 论文 的需求」「搜索 baseline X」…. */
+const MEETLESS: Record<string, MessageKey> = {
+  list_projects: 'cc.tool.projects',
+  list_needs: 'cc.tool.needs',
+  search: 'cc.tool.search',
+  get_need_context: 'cc.tool.need',
+  read_artifact: 'cc.tool.artifact',
+};
+
+/** 「读取 materials/…」「运行 ls」「查看 论文 的需求」: a tool step as one short line. */
 export function toolLine(t: Translator['t'], name: string, summary: string): string {
   const s = summary.length > 60 ? `${summary.slice(0, 59)}…` : summary;
+  const mt = MEETLESS[name.slice('mcp__meetless__'.length)];
+  if (name.startsWith('mcp__meetless__') && mt) return t(mt, { what: s });
   if (name.startsWith('mcp__meetless__')) return t('cc.tool.meetless', { what: s || name.slice('mcp__meetless__'.length) });
   const k = VERB[name];
   return k ? t(k, { what: s }) : `${name} ${s}`.trim();

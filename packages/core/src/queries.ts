@@ -169,8 +169,8 @@ export function questions(s: State, userId: Id, projectId: Id | null, today: Iso
     for (const w of projectWork(s, pid)) {
       if (w.needId === null && !w.ignored && w.by === userId) out.push({ kind: 'unlinked', projectId: pid, workId: w.id });
     }
-    const r = currentRound(s, pid);
-    if (!r || r.span) continue;
+    const r = currentDeadline(s, pid);
+    if (!r) continue;
     const left = daysBetween(today, r.due);
     if (left < 0 || left > STALE_DUE_DAYS) continue;
     // The delegate's decision moves a conflict-decision handoff to `done`; the conflict check also covers a
@@ -256,8 +256,22 @@ export function rolesOf(s: State, projectId: Id): { roleId: Id | null; name: str
   return roles;
 }
 
+/**
+ * The project's current deadline as people mean it: the current round unless it is a period (a
+ * span, e.g. a trip), else the next round after it that is neither delivered nor a span; null when
+ * there is none (a trip with nothing after it means no deadline). For views only: the reducer keeps
+ * `currentRound`'s status rule, so every client replays events the same way.
+ */
+export function currentDeadline(s: State, projectId: Id): Round | null {
+  const cur = currentRound(s, projectId);
+  if (cur && !cur.span && !cur.removed) return cur;
+  const after = cur?.n ?? 0;
+  return projectRounds(s, projectId).filter((r) => r.status !== 'delivered' && !r.span && r.n > after)[0] ?? null;
+}
+
+/** The current deadline, else the latest deadline that is not a period; never a span. */
 export function currentOrLatestRound(s: State, projectId: Id): Round | null {
-  return currentRound(s, projectId) ?? projectRounds(s, projectId).filter((r) => r.status !== 'delivered')[0] ?? projectRounds(s, projectId).at(-1) ?? null;
+  return currentDeadline(s, projectId) ?? projectRounds(s, projectId).filter((r) => !r.span).at(-1) ?? null;
 }
 
 export function userName(s: State, id: Id | null | undefined): string {

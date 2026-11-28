@@ -296,7 +296,8 @@ export function defineRoute<K extends ApiName>(app: FastifyInstance, deps: ApiDe
     handler: async (http) => {
       const st = calls.get(http)!;
       st.req = requestOf(route, http);
-      // A project-scoped agent token (a project's Claude Code session) reaches that project only.
+      // A read-only token reads; a project-scoped agent token (a project's Claude Code session) reaches that project only.
+      if (st.p?.readOnly && route.method !== 'GET') throw new ApiError('NOT_AUTHORISED');
       const scope = st.p?.projectId;
       if (scope) {
         if (typeof st.req.projectId === 'string' && st.req.projectId !== scope) throw new ApiError('NOT_A_MEMBER');

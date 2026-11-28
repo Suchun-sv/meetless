@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
-import { noDots, progressCard, type Id } from '@meetless/core';
+import { noDots, type Id } from '@meetless/core';
+import { projectDeadline } from './projectDeadline';
 import type { MessageKey } from '@meetless/i18n';
 import { colors, space } from '@/theme';
 import { urgencyTone } from '@/ui/urgency';
@@ -115,7 +116,7 @@ function ProjectHeader({ projectId }: { projectId: Id }) {
   const ccOn = useCcAvailable(projectId) === true;
   const project = live.projects[projectId];
   if (!project) return null;
-  const pc = progressCard(live, projectId, today);
+  const pc = projectDeadline(live, projectId, today);
   const seg = segmentOf(cur.path);
   const items: MenuItem[] = [
     { label: t('nav.stream'), onPress: () => router.push(routeToHref({ view: 'stream', projectId })), testID: 'menu-stream' },
@@ -161,9 +162,11 @@ function ProjectHeader({ projectId }: { projectId: Id }) {
                 {pc.daysLeft >= 0 ? t('round.left', { n: pc.daysLeft }) : t('round.over', { n: -pc.daysLeft })}
               </Text>
             ) : null}
-            <Text size="md" tight>
-              {t('xp.ext', { a: pc.done, b: pc.ext })}
-            </Text>
+            {pc.ext ? (
+              <Text size="md" tight>
+                {t('xp.ext', { a: pc.ext.done, b: pc.ext.total })}
+              </Text>
+            ) : null}
             <Text size="sm" tight color="textTertiary">
               {t('xp.dueOn', { d: fmtDay(pc.round.due) })}
             </Text>

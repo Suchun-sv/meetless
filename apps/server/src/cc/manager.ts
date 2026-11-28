@@ -44,6 +44,21 @@ const FIRST_RUN = '第一次在终端打开会有一次初始化（主题、信�
 /** The environment a session gets: nothing of the server's own (database URL, model keys, office secret). */
 const ENV_KEEP = ['PATH', 'HOME', 'USER', 'LOGNAME', 'SHELL', 'LANG', 'LC_ALL', 'LC_CTYPE', 'TERM', 'TMPDIR', 'TZ', 'XDG_RUNTIME_DIR', 'http_proxy', 'https_proxy', 'HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'all_proxy', 'no_proxy', 'NO_PROXY'];
 
+/** The environment a Claude Code child gets: nothing of the server's own (database URL, model keys, office secret), its own login. */
+export function ccChildEnv(cfg: CcConfig): NodeJS.ProcessEnv {
+  const env: NodeJS.ProcessEnv = {};
+  for (const k of ENV_KEEP) if (process.env[k] !== undefined) env[k] = process.env[k];
+  const local = '127.0.0.1,localhost,::1';
+  for (const k of ['no_proxy', 'NO_PROXY']) env[k] = env[k] ? `${env[k]},${local}` : local;
+  env.PATH = [join(homedir(), '.local/bin'), env.PATH ?? '/usr/local/bin:/usr/bin:/bin'].join(':');
+  env.CLAUDE_CONFIG_DIR = cfg.configDir;
+  // No claude.ai connectors, no update checks; approvals may wait up to ten minutes.
+  env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';
+  env.DISABLE_AUTOUPDATER = '1';
+  env.MCP_TOOL_TIMEOUT = String(APPROVAL_MS + 60_000);
+  return env;
+}
+
 /** Claude Code's directory name for a cwd under `<config>/projects/`. */
 const encodeCwd = (cwd: string) => cwd.replace(/[^a-zA-Z0-9]/g, '-');
 
@@ -230,18 +245,9 @@ export class CcManager {
   // ---------------------------------------------------------------- status
 
   private childEnv(): NodeJS.ProcessEnv {
-    const env: NodeJS.ProcessEnv = {};
-    for (const k of ENV_KEEP) if (process.env[k] !== undefined) env[k] = process.env[k];
-    const local = '127.0.0.1,localhost,::1';
-    for (const k of ['no_proxy', 'NO_PROXY']) env[k] = env[k] ? `${env[k]},${local}` : local;
-    env.PATH = [join(homedir(), '.local/bin'), env.PATH ?? '/usr/local/bin:/usr/bin:/bin'].join(':');
-    env.CLAUDE_CONFIG_DIR = this.cfg.configDir;
-    // No claude.ai connectors, no update checks; approvals may wait up to ten minutes.
-    env.ENABLE_CLAUDEAI_MCP_SERVERS = 'false';
-    env.DISABLE_AUTOUPDATER = '1';
-    env.MCP_TOOL_TIMEOUT = String(APPROVAL_MS + 60_000);
-    return env;
+    return ccChildEnv(this.cfg);
   }
+
 
   /** The session held by a claude process elsewhere (terminal, `--bg`, Remote Control), or a leftover lock. */
   private async elsewhere(projectId: Id, row?: CcProjectRow | null): Promise<Elsewhere | null> {

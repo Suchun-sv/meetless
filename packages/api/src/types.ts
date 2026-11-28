@@ -196,6 +196,28 @@ export interface ApiSpec {
   'inbox.undo': { req: { materialId: string }; res: { ok: true } };
   'inbox.retry': { req: { materialId: string }; res: { rev: number } };
   'inbox.remove': { req: { materialId: string }; res: { ok: true } };
+  /** The user picked another project (or a new one) for some or all items: re-checked, not re-extracted. */
+  'inbox.reroute': { req: { materialId: string; projectId?: Id; newProject?: { name?: string }; itemIds?: string[] }; res: { rev: number } };
+  'inbox.settings': { req: Record<string, never>; res: InboxSettings };
+  'inbox.setSettings': { req: { analyzer: InboxAnalyzer }; res: InboxSettings };
+}
+
+export type InboxAnalyzer = 'claude-code' | 'deepseek';
+
+export interface InboxSettings {
+  analyzer: InboxAnalyzer;
+  /** False for users outside MEETLESS_CC_USERS or a server without Claude Code: DeepSeek always. */
+  claudeCodeAvailable: boolean;
+}
+
+/** One tool call Claude Code made while analysing (B2's grey lines). */
+export interface InboxStep {
+  id: string;
+  tool: string;
+  summary: string;
+  stage: 'reading' | 'extracting' | 'routing' | 'checking';
+  ok: boolean | null;
+  at: IsoTime;
 }
 
 export type InboxKind = 'text' | 'pdf' | 'docx' | 'image' | 'mail' | 'chat' | 'proposal';
@@ -270,6 +292,12 @@ export interface InboxMaterial {
   routing: InboxRouting | null;
   error?: { code: 'NO_TEXT' | 'TOO_LARGE' | 'UNREADABLE' | 'OCR_FAILED' | 'AI_FAILED' | 'TIMEOUT'; message: string };
   committed?: (InboxCommitSummary & { at: IsoTime }) | null;
+  /** Who analysed it; `fallbackReason` when Claude Code was tried and DeepSeek finished (「这次用 DeepSeek 分析」). */
+  analyzer?: InboxAnalyzer;
+  fallbackReason?: string;
+  steps?: InboxStep[];
+  /** A display line for the step running now. */
+  stageText?: string;
 }
 
 export interface InboxCard {
@@ -285,6 +313,8 @@ export interface InboxCard {
   projectIds: Id[];
   committed?: { projectIds: Id[]; count: number };
   error?: { code: string; message: string };
+  /** The top AI-suggested projects, with one line each. */
+  suggestions?: { projectId: Id; reason: string }[];
 }
 
 export interface InboxCommitReq {

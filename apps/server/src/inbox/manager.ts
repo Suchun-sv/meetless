@@ -11,13 +11,18 @@ import {
   type Need,
   type Scene,
 } from '@meetless/core';
-import type { InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxSource, InboxAddReq } from '@meetless/api';
+import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxSettings, InboxSource } from '@meetless/api';
+import { existsSync, rmSync } from 'node:fs';
+import { join } from 'node:path';
+import { hashSecret, newToken } from '../accounts/secrets';
+import type { CcConfig } from '../cc/config';
+import { runClaude, stageFiles, stageText, writeFolderConfig } from './claude';
 import { ApiError, type ApiDeps } from '../api/frame';
 import type { Command } from '../service';
 import { MAX_EXTRACT_CHARS } from '../agents/deepseek';
 import { extractText, MAX_IMPORT_BYTES, MAX_IMPORT_CHARS, pdfPages } from '../imports/extract';
 import { ocr, type OcrConfig } from './ocr';
-import { routeItems } from './route';
+import { applyAnswer, briefs, checkAgainst, projectsDigest, routeItems } from './route';
 
 /** One step to take back on undo. */
 type UndoStep =
@@ -41,6 +46,8 @@ interface Doc {
   given: InboxAddReq;
   contentHash: string;
   text: string | null;
+  /** How the last analysis went (time, cost, quota), for the operator. */
+  meta?: Record<string, unknown>;
   /** A PDF's text per page, to say which page an item came from. */
   pagesText?: string[];
   batch: Batch | null;
@@ -218,7 +225,7 @@ export class InboxManager {
       return this.virtual(userId, id);
     }
     let { doc } = await this.load(userId, id);
-    if (rev !== undefined && doc.material.status === 'analyzing' && doc.material.rev <= rev) {
+    if (rev !== undefined && (doc.material.status === 'analyzing' || doc.material.stage !== 'done') && doc.material.rev <= rev) {
       await new Promise<void>((resolve) => {
         const t = setTimeout(done, POLL_MS);
         const set = this.waiters.get(id) ?? new Set();
@@ -253,6 +260,7 @@ export class InboxManager {
       projectIds: projects,
       ...(m.committed ? { committed: { projectIds: m.committed.projectIds, count: m.committed.created + m.committed.merged + m.committed.changedDue + (m.committed.revised ?? 0) } } : {}),
       ...(m.error ? { error: m.error } : {}),
+      ...(m.routing?.candidates.length ? { suggestions: m.routing.candidates.slice(0, 3).map((c) => ({ projectId: c.projectId, reason: c.reason })) } : {}),
     };
   }
 
@@ -434,6 +442,19 @@ export class InboxManager {
       const scene = detectScene(text, 'doc');
       if (m.kind === 'text' && (scene === 'mail' || scene === 'chat')) m.kind = scene;
     }
+    if ((await this.analyzerFor(userId)) === 'claude-code') {
+      const r = await this.byClaude(userId, doc, text).catch((e: unknown) => {
+        this.deps.cfg.print(`inbox ${m.id}: claude-code ${(e as Error).message}`);
+        return 'Claude Code 出错';
+      });
+      if (r === true) return;
+      // Claude Code did not finish: DeepSeek does, and the material says so (「这次用 DeepSeek 分析」).
+      m.fallbackReason = r;
+      Object.assign(m, { summary: null, items: [], routing: null });
+      delete m.due;
+      delete m.stageText;
+    }
+    m.analyzer = 'deepseek';
     m.stage = 'extracting';
     await this.save(userId, doc);
 
@@ -496,26 +517,225 @@ export class InboxManager {
     m.stage = 'checking';
     await this.save(userId, doc);
     await sleep(STEP_MS);
-    // A due date with no deadline on that day in the item's project would create one: said in advance (createsRound).
-    m.items = routed.items.map((it) => {
-      // Only a new need can make a deadline: a revision or a duplicate changes an existing one (a date change there is a due conflict).
-      if (!it.due || it.conflict || it.type === 'rev' || it.duplicateOf) return it;
-      const has = it.projectId
-        ? projectRounds(view, it.projectId).some((r) => r.due === it.due && r.status !== 'delivered' && !r.span)
-        : m.routing?.newProject?.firstRound?.due === it.due;
-      return has ? it : { ...it, createsRound: { due: it.due, title: clip(it.text, 40) } };
-    });
+    m.items = this.markRounds(m, routed.items);
     m.stage = 'done';
     m.status = 'ready';
     m.progress = null;
     await this.save(userId, doc);
   }
 
+  /** A due date with no deadline on that day in the item's project would create one: said in advance (createsRound). */
+  private markRounds(m: InboxMaterial, items: InboxItem[]): InboxItem[] {
+    const view = this.deps.service.current;
+    return items.map((it) => {
+      const { createsRound: _old, ...rest } = it;
+      // Only a new need can make a deadline: a revision or a duplicate changes an existing one (a date change there is a due conflict).
+      if (!it.due || it.conflict || it.type === 'rev' || it.duplicateOf) return rest;
+      const has = it.projectId
+        ? projectRounds(view, it.projectId).some((r) => r.due === it.due && r.status !== 'delivered' && !r.span)
+        : m.routing?.newProject?.firstRound?.due === it.due;
+      return has ? rest : { ...rest, createsRound: { due: it.due, title: clip(it.text, 40) } };
+    });
+  }
+
+  // ---------------------------------------------------------------- the analyzer: Claude Code, DeepSeek as fallback
+
+  private ccCfg(): CcConfig | null {
+    return this.deps.cc?.cfg ?? null;
+  }
+
+  async settings(userId: Id): Promise<InboxSettings> {
+    const cc = this.ccCfg();
+    const available = !!cc && cc.users.has(userId);
+    const doc = (await this.deps.accounts.userSettings(userId)) ?? {};
+    return { analyzer: available && doc.inboxAnalyzer !== 'deepseek' ? 'claude-code' : 'deepseek', claudeCodeAvailable: available };
+  }
+
+  async setSettings(userId: Id, analyzer: InboxAnalyzer): Promise<InboxSettings> {
+    if (analyzer !== 'claude-code' && analyzer !== 'deepseek') throw new ApiError('BAD_REQUEST', { field: 'analyzer' });
+    const doc = (await this.deps.accounts.userSettings(userId)) ?? {};
+    await this.deps.accounts.putUserSettings(userId, { ...doc, inboxAnalyzer: analyzer });
+    return this.settings(userId);
+  }
+
+  private async analyzerFor(userId: Id): Promise<InboxAnalyzer> {
+    return (await this.settings(userId)).analyzer;
+  }
+
+  /**
+   * The user's analysis folder `<cc home>/_inbox/<userId>/`, with a read-only meetless token of their
+   * own in its .mcp.json, minted on their first Claude Code analysis (and replaced if the file is gone).
+   */
+  private async folder(userId: Id, cc: CcConfig): Promise<string> {
+    const dir = join(cc.home, '_inbox', userId);
+    const doc = (await this.deps.accounts.userSettings(userId)) ?? {};
+    if (typeof doc.inboxTokenId === 'string' && existsSync(join(dir, '.mcp.json'))) return dir;
+    if (typeof doc.inboxTokenId === 'string') {
+      await this.deps.accounts.revokeToken(doc.inboxTokenId, userId, this.now());
+      this.deps.auth.revoked(doc.inboxTokenId);
+    }
+    const token = newToken('agent');
+    const id = `tok-${randomUUID()}` as Id;
+    await this.deps.accounts.createToken({ id, kind: 'agent', userId, label: 'Meetless 收件分析', tokenHash: hashSecret(token), createdAt: this.now(), lastUsedAt: null, revokedAt: null, projectId: null, readOnly: true });
+    writeFolderConfig(dir, cc.mcpUrl, token);
+    await this.deps.accounts.putUserSettings(userId, { ...doc, inboxTokenId: id });
+    return dir;
+  }
+
+  /** Claude Code's analysis: true when it finished, else why not (the material then goes to DeepSeek). */
+  private async byClaude(userId: Id, doc: Doc, text: string): Promise<true | string> {
+    const cc = this.ccCfg();
+    if (!cc) return 'Claude Code 不可用';
+    const m = doc.material;
+    m.analyzer = 'claude-code';
+    m.steps = [];
+    m.stage = 'extracting';
+    m.stageText = '让 Claude Code 读材料';
+    await this.save(userId, doc);
+    const dir = await this.folder(userId, cc);
+    const view = this.deps.service.view(userId);
+    const all = briefs(view, userId);
+    const g = doc.given;
+    const image = m.kind === 'image' && g.blobHash ? this.deps.service.blobFiles.path(g.blobHash) : null;
+    const ext = (g.fileName?.match(/\.([a-z0-9]{2,5})$/i)?.[1] ?? g.mediaType?.split('/')[1] ?? 'png').toLowerCase().replace('jpeg', 'jpg');
+    const { cwd, files } = stageFiles(dir, m.id, text, projectsDigest(view, all) || '(no projects yet)', image, ext);
+    let saving: Promise<void> = Promise.resolve();
+    const days = ['日', '一', '二', '三', '四', '五', '六'];
+    const today = `${this.today()} (星期${days[this.deps.cfg.now().getUTCDay()]})`;
+    const run = await runClaude({
+      cfg: cc,
+      dir,
+      cwd,
+      files,
+      today,
+      projectName: (pid) => view.projects[pid]?.name ?? null,
+      now: () => this.now(),
+      onStep: (step, done) => {
+        if (!done) m.steps!.push(step);
+        m.stage = step.stage === 'reading' ? 'extracting' : step.stage;
+        m.stageText = stageText(step);
+        saving = saving.then(() => this.save(userId, doc));
+      },
+    });
+    await saving;
+    rmSync(cwd, { recursive: true, force: true });
+    doc.meta = { analyzer: 'claude-code', ok: run.ok, reason: run.reason ?? null, ms: run.ms, costUsd: run.costUsd ?? null, usage: run.usage ?? null, utilization: run.utilization ?? null };
+    this.deps.cfg.print(`inbox ${m.id}: claude-code ${JSON.stringify(doc.meta)}`);
+    if (!run.ok) return run.reason === 'timeout' ? 'Claude Code 超过 90 秒' : run.reason === 'limit' ? 'Claude Code 额度用完' : run.reason === 'invalid' ? 'Claude Code 的结果格式不对' : 'Claude Code 出错';
+
+    // Its answer, checked like DeepSeek's: real ids and codes only, due dates only from the item's own sentence.
+    const j = run.json!;
+    const raw = Array.isArray(j.items) ? (j.items as Record<string, unknown>[]).slice(0, 8) : null;
+    if (!raw) return 'Claude Code 的结果格式不对';
+    const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const pageOf = (q: string | null) => {
+      if (!q || !doc.pagesText) return null;
+      const i = doc.pagesText.findIndex((p) => p.includes(q.slice(0, 20)));
+      return i >= 0 ? i + 1 : null;
+    };
+    const items: InboxItem[] = [];
+    const answers: Record<string, unknown>[] = [];
+    for (const r of raw) {
+      const itemText = str(r.text);
+      if (!itemText) continue;
+      const id = `x${items.length + 1}`;
+      const q = str(r.quote);
+      const quote = q && text.includes(q.slice(0, 24)) ? q : sentenceOf(itemText, text);
+      const due = str(r.due);
+      items.push({ id, type: r.type === 'hyp' ? 'hyp' : 'need', text: clip(itemText, 120), due: ownDue(due && /^\d{4}-\d{2}-\d{2}$/.test(due) ? due : null, quote), quote, page: pageOf(quote), projectId: null });
+      answers.push({ id, projectId: r.projectId, duplicateOf: r.duplicateOf, revises: r.revises, dueConflict: r.dueConflict });
+    }
+    m.summary = str(j.summary) ? clip(str(j.summary)!, 120) : null;
+    if (!items.length) {
+      m.status = 'empty';
+      m.stage = 'done';
+      m.progress = null;
+      delete m.stageText;
+      await this.save(userId, doc);
+      return true;
+    }
+    const routed = applyAnswer(view, all, items, { candidates: j.candidates, newProject: j.newProject, items: answers });
+    if (!routed) return 'Claude Code 的结果对不上你的项目';
+    const first = items.filter((i) => i.due).sort((a, b) => a.due!.localeCompare(b.due!))[0];
+    if (first) m.due = { date: first.due!, quote: first.quote };
+    m.stage = 'extracting';
+    await this.save(userId, doc);
+    for (const it of routed.items) {
+      m.items.push(it);
+      await this.save(userId, doc);
+      await sleep(60);
+    }
+    m.routing = routed.routing;
+    m.stage = 'checking';
+    await this.save(userId, doc);
+    m.items = this.markRounds(m, routed.items);
+    m.stage = 'done';
+    m.status = 'ready';
+    m.progress = null;
+    delete m.stageText;
+    await this.save(userId, doc);
+    return true;
+  }
+
+  // ---------------------------------------------------------------- reroute
+
+  /** The user picked another project (or a new one): the items are re-checked there, not re-extracted. Followed by `rev`. */
+  async reroute(userId: Id, id: string, req: { projectId?: Id; newProject?: { name?: string }; itemIds?: string[] }): Promise<{ rev: number }> {
+    const { doc, createdAt } = await this.load(userId, id);
+    const m = doc.material;
+    if (m.status !== 'ready' || m.stage !== 'done') throw new ApiError('BAD_REQUEST', { field: 'status' });
+    if (!!req.projectId === !!req.newProject) throw new ApiError('BAD_REQUEST', { field: 'projectId' });
+    if (req.projectId && !this.deps.service.readable(userId).has(req.projectId)) throw new ApiError('NOT_A_MEMBER');
+    const ids = new Set(Array.isArray(req.itemIds) && req.itemIds.length ? req.itemIds : m.items.map((i) => i.id));
+    for (const x of ids) if (!m.items.some((i) => i.id === x)) throw new ApiError('BAD_REQUEST', { field: 'itemIds' });
+    m.stage = 'checking';
+    m.stageText = '重新比对';
+    await this.save(userId, doc, createdAt);
+    const rev = m.rev;
+    void (async () => {
+      const view = this.deps.service.view(userId);
+      const chosen = m.items.filter((i) => ids.has(i.id));
+      let updated: InboxItem[];
+      const routing = m.routing ?? { candidates: [] };
+      if (req.projectId) {
+        updated = await checkAgainst(this.deps.ai, view, userId, req.projectId, chosen);
+        const had = routing.candidates.find((c) => c.projectId === req.projectId);
+        routing.candidates = [had ?? { projectId: req.projectId, reason: '你选的项目' }, ...routing.candidates.filter((c) => c.projectId !== req.projectId)];
+      } else {
+        updated = chosen.map((it) => {
+          const { duplicateOf: _d, conflict: _c, revNeedId: _r, createsRound: _cr, ...rest } = it;
+          return { ...rest, type: it.type === 'rev' ? ('need' as const) : it.type, projectId: null };
+        });
+        const prev = routing.newProject;
+        routing.newProject = {
+          name: clip(req.newProject?.name?.trim() || prev?.name || m.title.replace(/\.[a-z0-9]{2,4}$/i, ''), 40),
+          reason: prev?.reason ?? '你选择新建项目',
+          firstRound: prev?.firstRound ?? (m.due ? { title: clip(m.title, 24), due: m.due.date, quote: m.due.quote } : null),
+          template: prev?.template ?? null,
+        };
+      }
+      // A newProject only stays while some item still goes to it.
+      const merged = m.items.map((i) => updated.find((u) => u.id === i.id) ?? i);
+      if (merged.every((i) => i.projectId)) delete routing.newProject;
+      m.routing = routing;
+      m.items = this.markRounds(m, merged);
+    })()
+      .catch((e: unknown) => this.deps.cfg.print(`inbox reroute ${id}: ${(e as Error).message}`))
+      .finally(() => {
+        m.stage = 'done';
+        delete m.stageText;
+        void this.save(userId, doc, createdAt);
+      });
+    return { rev };
+  }
+
   async retry(userId: Id, id: string): Promise<{ rev: number }> {
     const { doc, createdAt } = await this.load(userId, id);
     const m = doc.material;
     if (m.status === 'committed' || m.status === 'analyzing') throw new ApiError('BAD_REQUEST');
-    Object.assign(m, { status: 'analyzing', stage: 'reading', progress: null, summary: null, items: [], routing: null });
+    Object.assign(m, { status: 'analyzing', stage: 'reading', progress: null, summary: null, items: [], routing: null, steps: [] });
+    delete m.fallbackReason;
+    delete m.stageText;
     delete m.error;
     delete m.due;
     await this.save(userId, doc, createdAt);

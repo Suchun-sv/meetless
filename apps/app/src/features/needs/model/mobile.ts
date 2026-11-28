@@ -5,7 +5,7 @@
  */
 import {
   clip,
-  currentOrLatestRound,
+  currentRound,
   daysLeft,
   isOpen,
   projectNeeds,
@@ -46,6 +46,20 @@ export function nextSteps(s: State, me: Id, needs: readonly Need[], max = 3): Ne
     })
     .sort((a, b) => a.rank - b.rank || a.n.createdSeq - b.n.createdSeq);
   return ranked.slice(0, max).map((x) => ({ need: x.n, reason: x.reason }));
+}
+
+/**
+ * A project's deadline to show as "current": the current round when it is a deadline, else the next
+ * one by date that is not delivered. Spans (a trip, a calendar period) are never a deadline.
+ */
+export function deadlineOf(s: State, projectId: Id): Round | null {
+  const cur = currentRound(s, projectId);
+  if (cur && !cur.span) return cur;
+  return (
+    projectRounds(s, projectId)
+      .filter((r) => r.status !== 'delivered' && !r.span)
+      .sort((a, b) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.n - b.n))[0] ?? null
+  );
 }
 
 export interface NeedRow {
@@ -97,8 +111,7 @@ export function mobileNeedsVM(s: State, me: Id, projectId: Id, today: IsoDate): 
   const needs = projectNeeds(s, projectId);
   const rounds = projectRounds(s, projectId);
   const open = rounds.filter((r) => r.status !== 'delivered');
-  const cur = currentOrLatestRound(s, projectId);
-  const current = cur && cur.status !== 'delivered' ? cur : (open[0] ?? null);
+  const current = deadlineOf(s, projectId);
   const inRound = (r: Round) => needs.filter((n) => n.roundId === r.id);
   const rows = current ? nestedRows(inRound(current)) : nestedRows(needs);
   const byDue = (a: Round, b: Round) => (a.due < b.due ? -1 : a.due > b.due ? 1 : a.n - b.n);

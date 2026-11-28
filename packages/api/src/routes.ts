@@ -70,6 +70,9 @@ export const API_ROUTES = {
   'inbox.undo': { method: 'POST', path: '/v1/inbox/:materialId/undo', auth: 'user', from: ['app'] },
   'inbox.retry': { method: 'POST', path: '/v1/inbox/:materialId/retry', auth: 'user', from: ['app'] },
   'inbox.remove': { method: 'DELETE', path: '/v1/inbox/:materialId', auth: 'user', from: ['app'] },
+  'inbox.reroute': { method: 'POST', path: '/v1/inbox/:materialId/reroute', auth: 'user', from: ['app'] },
+  'inbox.settings': { method: 'GET', path: '/v1/inbox-settings', auth: 'user', from: ['app'] },
+  'inbox.setSettings': { method: 'POST', path: '/v1/inbox-settings', auth: 'user', from: ['app'] },
 } as const satisfies Record<ApiName, RouteDef>;
 
 type FromOf<K extends ApiName> = (typeof API_ROUTES)[K]['from'][number];

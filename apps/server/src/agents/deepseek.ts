@@ -1,29 +1,4 @@
-import {
-  answer as ruleAnswer,
-  currentRound,
-  daysBetween,
-  groupByNeed,
-  materialHits,
-  noDots,
-  projectNeeds,
-  search,
-  snippet,
-  tokens,
-  isFreeQuestion,
-  overlap,
-  tokenSet,
-  type AgentFallback,
-  type ExtractInput,
-  type Paragraph,
-  type AgentReply,
-  type AgentRequest,
-  type Id,
-  type IsoDate,
-  type MaterialCite,
-  type Need,
-  type SearchHit,
-  type State,
-} from '@meetless/core';
+import { answer as ruleAnswer, daysBetween, groupByNeed, materialHits, noDots, projectNeeds, search, snippet, tokens, isFreeQuestion, overlap, tokenSet, type AgentFallback, type ExtractInput, type Paragraph, type AgentReply, type AgentRequest, type Id, type IsoDate, type MaterialCite, type Need, type SearchHit, type State, currentDeadline } from '@meetless/core';
 import { parseRateLimitEnv, RateLimiter, type RateLimitOpts } from '../api/ratelimit';
 
 export const DEEPSEEK_PROVIDER = 'deepseek';
@@ -172,7 +147,7 @@ export function buildContext(view: State, req: AgentRequest): { text: string; so
   // The overview: what is in the current round, so status questions have something to stand on.
   const pids = projectId ? [projectId] : Object.values(view.projects).filter((p) => p.memberIds.includes(req.userId)).map((p) => p.id);
   for (const pid of pids) {
-    const r = currentRound(view, pid);
+    const r = currentDeadline(view, pid);
     for (const n of projectNeeds(view, pid)) {
       if (seen.has(n.id) || (r && n.roundId !== r.id)) continue;
       seen.add(n.id);
@@ -185,7 +160,7 @@ export function buildContext(view: State, req: AgentRequest): { text: string; so
   for (const pid of pids) {
     const p = view.projects[pid];
     if (!p) continue;
-    const r = currentRound(view, pid);
+    const r = currentDeadline(view, pid);
     const members = p.memberIds.map((m) => view.users[m]?.displayName ?? m).join(', ');
     const when = r?.span ? `a period from ${r.start} to ${r.due} (not a deadline)` : r ? `due ${r.due} (${daysBetween(req.today, r.due)} days left)` : '';
     header.push(`project "${p.name}"${r ? ` | current round ${r.n} "${r.title}" ${when}` : ''} | members: ${members}`);

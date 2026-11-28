@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useRouter } from 'expo-router';
-import { myProjectIds, noDots, progressCard, projectNeeds, CLOSED_STATUSES, type Id } from '@meetless/core';
+import { myProjectIds, noDots, projectNeeds, CLOSED_STATUSES, type Id } from '@meetless/core';
+import { projectDeadline } from './projectDeadline';
 import { colors, space } from '@/theme';
 import { Icon, Text } from '@/components/ui';
 import { routeToHref, useApp } from '@/state';
@@ -19,7 +20,7 @@ export function ProjectsScreen() {
   const [archivedOpen, setArchivedOpen] = useState(false);
   const [settingsFor, setSettingsFor] = useState<Id | null>(null);
   const rows = myProjectIds(live, me).map((id) => {
-    const pc = progressCard(live, id, today);
+    const pc = projectDeadline(live, id, today);
     const open = projectNeeds(live, id).filter((n) => !CLOSED_STATUSES.has(n.status)).length;
     return { id, pc, open };
   });
@@ -52,9 +53,9 @@ export function ProjectsScreen() {
                 <Text size="sm" color="textSecondary" tight numberOfLines={1} style={{ flexShrink: 1 }}>
                   {r.pc.round ? noDots(r.pc.round.title) || t('round', { n: r.pc.round.n }) : t('xp.noRound')}
                 </Text>
-                {r.pc.round ? (
+                {r.pc.ext ? (
                   <Text size="sm" color="textSecondary" tight>
-                    {t('xp.ext', { a: r.pc.done, b: r.pc.ext })}
+                    {t('xp.ext', { a: r.pc.ext.done, b: r.pc.ext.total })}
                   </Text>
                 ) : null}
                 <Text size="sm" color="textTertiary" tight>

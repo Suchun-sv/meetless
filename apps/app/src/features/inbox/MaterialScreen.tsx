@@ -7,8 +7,10 @@ import { Text } from '@/components/ui';
 import { MaterialCommitted, MaterialFailed, MaterialReview } from '@/features/inbox/review/MaterialReview';
 import { useApp } from '@/state';
 import { colors, radius, space, useLayout } from '@/theme';
+import { ToolRow } from '../chat/cc/CcPanel';
+import { toolLine } from '../chat/cc/model';
 import { Icon, type IconName } from '../chat/ui/icons';
-import { commitMaterial, removeMaterial, retryMaterial, undoMaterial, type ApiFn, type InboxMaterial } from './model/api';
+import { commitMaterial, removeMaterial, retryMaterial, undoMaterial, type ApiFn, type InboxMaterial, type InboxStep } from './model/api';
 import { inboxChanged, useInboxWatchApi, useViewingMaterial, watchMaterial } from './model/watch';
 import { showDoneToast } from './model/toast';
 import { useMaterial } from './model/useInbox';
@@ -42,6 +44,18 @@ function Progress({ share }: { share: number | null }) {
   );
 }
 
+/** The analysis's tool calls for some stages, as the chat's one-line grey steps. */
+function Steps({ steps }: { steps: InboxStep[] }) {
+  if (steps.length === 0) return null;
+  return (
+    <View style={styles.steps}>
+      {steps.map((x) => (
+        <ToolRow key={x.id} name={x.tool} summary={x.summary} ok={x.ok} />
+      ))}
+    </View>
+  );
+}
+
 const size = (b?: number) => (!b ? null : b > 1_000_000 ? `${(b / 1_000_000).toFixed(1)} MB` : `${Math.max(1, Math.round(b / 1000))} KB`);
 
 /**
@@ -51,6 +65,17 @@ const size = (b?: number) => (!b ? null : b > 1_000_000 ? `${(b / 1_000_000).toF
  */
 function Analyzing({ m }: { m: InboxMaterial }) {
   const { t, live, me, today, fmtDay } = useApp();
+  // Claude Code is slower: a running clock keeps the page visibly alive between steps.
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+  const secs = Math.max(0, Math.round((Date.now() - Date.parse(m.addedAt)) / 1000));
+  const steps = m.steps ?? [];
+  const at = (...st: InboxStep['stage'][]) => steps.filter((x) => st.includes(x.stage));
+  const running = [...steps].reverse().find((x) => x.ok === null);
+  const now = m.stageText ?? (running ? toolLine(t, running.tool, running.summary) : null) ?? stageText(t, m, 0);
   const projects = Object.values(live.projects).filter((p) => p.memberIds.includes(me)).length;
   const share = m.progress ? m.progress.page / Math.max(1, m.progress.pages) : null;
   const meta = [t(`inb.kind.${m.kind}`), m.pages ? t('inb.pages', { n: m.pages }) : null, size(m.sizeBytes)].filter(Boolean).join('　');
@@ -74,16 +99,28 @@ function Analyzing({ m }: { m: InboxMaterial }) {
             </Text>
           )}
           <Progress share={share} />
-          <Text size="sm" color="info">
-            {stageText(t, m, projects)}
-          </Text>
+          <View style={styles.nowRow}>
+            <Text size="sm" color="info" numberOfLines={1} style={styles.grow}>
+              {m.stageText || running ? now : stageText(t, m, projects)}
+            </Text>
+            <Text size="xs" color="textTertiary">
+              {t('inb.elapsed', { n: secs })}
+            </Text>
+          </View>
+          {m.analyzer === 'deepseek' && (
+            <Text size="xs" color="textTertiary" testID="b2-fallback">
+              {t('inb.byDeepseek')}
+            </Text>
+          )}
         </View>
       </View>
+      <Steps steps={at('reading')} />
 
       <View style={styles.block}>
         <Text size="sm" weight="medium" color="textTertiary">
           {t('inb.summary')}
         </Text>
+        <Steps steps={at('extracting')} />
         {m.summary ? (
           <Text size="lg" style={styles.summary}>
             {noDots(m.summary)}
@@ -150,6 +187,7 @@ function Analyzing({ m }: { m: InboxMaterial }) {
         <Text size="sm" weight="medium" color="textTertiary">
           {t('inb.maybe')}
         </Text>
+        <Steps steps={at('routing', 'checking')} />
         <View style={styles.dueRow}>
           <ActivityIndicator size="small" color={colors.info} />
           <Text size="md" color="textSecondary">
@@ -284,6 +322,8 @@ const styles = StyleSheet.create({
   fill: { height: 4, borderRadius: radius.full, backgroundColor: colors.info },
   slide: { position: 'absolute', top: 0, width: '35%' },
   block: { gap: space[2] },
+  steps: { gap: space[1] },
+  nowRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   summary: { lineHeight: 28 },
   skelCol: { gap: space[2] },
   skel: { backgroundColor: colors.surface, borderRadius: radius.full },

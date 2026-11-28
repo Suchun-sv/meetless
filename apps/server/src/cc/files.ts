@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
-import type { Artifact, Id, Input, Project, Round, State } from '@meetless/core';
+import { currentDeadline, type Artifact, type Id, type Input, type Project, type Round, type State } from '@meetless/core';
 import { MCP_TOOLS } from '@meetless/api';
 import type { BlobFiles } from '../blobs';
 
@@ -47,7 +47,7 @@ const STATUS: Record<Round['status'], string> = { planned: '未开始', current:
 /** CLAUDE.md: the project as the owner sees it, the rules, and where live status comes from. */
 export function claudeMd(s: State, p: Project): string {
   const rounds = roundsOf(s, p.id);
-  const current = rounds.find((r) => r.status === 'current') ?? null;
+  const current = currentDeadline(s, p.id);
   const members = p.memberIds.map((id) => s.users[id]?.displayName ?? id);
   const lines = [
     `# ${p.name}`,
@@ -57,7 +57,7 @@ export function claudeMd(s: State, p: Project): string {
     '## 项目',
     `- 项目 ID：${p.id}（调用 meetless MCP 工具时用它）`,
     `- 目标：${p.description.trim() || '（未填写）'}`,
-    current?.span ? `- 当前时间段：${current.title}，${current.start} 到 ${current.due}（不是截止）` : `- 当前截止：${current ? `${current.title}，${current.due}` : '（没有进行中的截止）'}`,
+    `- 当前截止：${current ? `${current.title}，${current.due}` : '（没有进行中的截止）'}`,
   ];
   const others = rounds.filter((r) => r !== current);
   if (others.length) {

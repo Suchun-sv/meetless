@@ -10,8 +10,11 @@ import { useApp, useGo } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { useHeaderActions, useHeaderBack } from '@/shell/chrome';
 import { urgencyTone } from '@/ui/urgency';
-import { currentOrLatestRound, daysBetween, myProjectIds, type Id } from '@meetless/core';
+import { daysBetween, myProjectIds, type Id } from '@meetless/core';
 import { projectColors } from '../../home/model/mine';
+import { rerouteMaterial, type ApiFn } from '../model/api';
+import { ProjectPicker } from './ProjectPicker';
+import { deadlineOf } from '../../needs/model/mobile';
 import {
   alternatives,
   commitBody,
@@ -373,18 +376,21 @@ export function MaterialReview({
   onRemove?: () => void;
   onCommitted: (r: CommitResult & { materialId: string; body: CommitBody }) => void;
 }) {
-  const m = reviewOf(material);
-  const { t, notify, errorText } = useApp();
+  const [over, setOver] = useState<unknown>(null);
+  useEffect(() => setOver(null), [material]);
+  const m = reviewOf(over ?? material);
+  const { t, notify, errorText, api } = useApp();
   const { fmtDay } = useDates();
   const P = useProjects();
   const fixed = fixedProject(m);
   const [plan, setPlan] = useState<ItemPlan[]>(() => initialPlan(m));
   const [form, setForm] = useState<NewProjectForm>(() => newProjectForm(m));
   const [step, setStep] = useState<'main' | 'items' | 'pick'>('main');
-  const [moving, setMoving] = useState<string | null>(null);
   const [openRow, setOpenRow] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [menu, setMenu] = useState(false);
+  const [picker, setPicker] = useState<{ itemIds?: string[]; current: string | null } | null>(null);
+  const [rerouting, setRerouting] = useState<string | null>(null);
   const sent = useRef(false);
   useEffect(() => {
     setPlan(initialPlan(m));
@@ -397,6 +403,46 @@ export function MaterialReview({
   const target = plan[0]?.target ?? NEW;
   const setItem = (id: string, patch: Partial<ItemPlan>) => setPlan((ps) => ps.map((p) => (p.item.id === id ? { ...p, ...patch } : p)));
   const retarget = (to: Target) => setPlan((ps) => ps.map((p) => ({ ...p, target: to })));
+
+  /**
+   * The user picked a project (all items, or `itemIds`): S's reroute re-checks them against it, then the
+   * page refreshes in place. Dev builds without the route simulate it locally; a new project needs no call.
+   */
+  const pick = async (to: Target, itemIds?: string[]) => {
+    setPicker(null);
+    const apply = (ps: ItemPlan[]) => ps.map((p) => (!itemIds || itemIds.includes(p.item.id) ? { ...p, target: to } : p));
+    if ('newProject' in to) return setPlan(apply);
+    setRerouting(P.name(to.projectId));
+    try {
+      const next = await rerouteMaterial(api as unknown as ApiFn, m.id, { projectId: to.projectId, ...(itemIds ? { itemIds } : {}) });
+      setOver(next);
+      setPlan(initialPlan(reviewOf(next)));
+    } catch (e) {
+      if (__DEV__ || process.env.EXPO_PUBLIC_INBOX_MOCK === '1') {
+        await new Promise((r) => setTimeout(r, 900));
+        setPlan(apply);
+      } else {
+        notify('error', errorText(e instanceof Error ? e.message : 'NETWORK'));
+      }
+    } finally {
+      setRerouting(null);
+    }
+  };
+  const pickerSheet = (
+    <ProjectPicker
+      open={!!picker}
+      onClose={() => setPicker(null)}
+      material={m}
+      current={picker?.current ?? null}
+      onPick={(pid) => void pick({ projectId: pid }, picker?.itemIds)}
+      onNew={() => void pick(NEW, picker?.itemIds)}
+    />
+  );
+  const aiNote = m.fallbackReason || m.analyzer === 'deepseek' ? (
+    <Text size="xs" color="textTertiary" style={{ marginHorizontal: 20, marginTop: 6 }}>
+      {t('rv.deepseek')}
+    </Text>
+  ) : null;
 
   const send = async (all: boolean) => {
     if (sent.current) return;
@@ -436,16 +482,35 @@ export function MaterialReview({
   const body = commitBody(plan.map((p) => ({ ...p, decision: p.decision ?? defaultDecision(p.item) })), form);
   const counts = takeCounts(body);
 
+  if (rerouting) {
+    return (
+      <ScrollView testID="rv-rerouting" contentContainerStyle={styles.scroll}>
+        <View style={[styles.sug, { gap: space[3] }]}>
+          <View style={styles.row}>
+            <Icon name="sparkle" size={14} color="textTertiary" />
+            <Text size="sm" color="textSecondary">
+              {t('rv.rerouting', { name: rerouting })}
+            </Text>
+          </View>
+          {[0.5, 0.9, 0.75, 0.6].map((w, k) => (
+            <View key={k} style={[styles.skel, { width: `${w * 100}%` }]} />
+          ))}
+        </View>
+      </ScrollView>
+    );
+  }
+
   // ---------------------------------------------------------------- B4
   if (step === 'items') {
     const pid = 'projectId' in target ? target.projectId : null;
     return (
       <ScrollView testID="rv-items" contentContainerStyle={styles.scroll}>
+        {pickerSheet}
         <View style={styles.ptarget}>
           <Text size="sm" color="textSecondary">
             {t('rv.putInto')}
           </Text>
-          <Pressable accessibilityRole="button" disabled={fixed} onPress={() => setStep('pick')} style={styles.pchip}>
+          <Pressable testID="rv-target" accessibilityRole="button" disabled={fixed} onPress={() => setPicker({ current: pid })} style={styles.pchip}>
             {pid ? <Bar color={P.color(pid)} h={12} /> : null}
             <Text size="sm" tight>
               {pid ? P.name(pid) : form.name}
@@ -536,11 +601,12 @@ export function MaterialReview({
       const k = targetKey(p.target);
       groups.set(k, { target: p.target, ps: [...(groups.get(k)?.ps ?? []), p] });
     }
-    const places: Target[] = [...new Map([...plan.map((p) => p.target), ...(m.routing?.candidates ?? []).map((c): Target => ({ projectId: c.projectId }))].map((x) => [targetKey(x), x])).values()].filter((x) => !('newProject' in x));
     return (
       <View style={{ flex: 1 }}>
         <ScrollView testID="rv-split" contentContainerStyle={[styles.scroll, { paddingBottom: 200 }]}>
           <MaterialCard m={m} />
+          {aiNote}
+          {pickerSheet}
           <Text size="sm" color="textSecondary" style={styles.splitNote}>
             {t('rv.splitNote', { n: groups.size })}
           </Text>
@@ -557,33 +623,16 @@ export function MaterialReview({
                   const dup = p.item.duplicateOf;
                   return (
                     <View key={p.item.id}>
-                      <Pressable testID="rv-row" accessibilityRole="button" onPress={() => setOpenRow(openRow === p.item.id ? null : p.item.id)} style={[styles.row2, moving === p.item.id && styles.moving]}>
+                      <Pressable testID="rv-row" accessibilityRole="button" onPress={() => setOpenRow(openRow === p.item.id ? null : p.item.id)} style={styles.row2}>
                         <Tag label={t(TYPE_KEY[p.item.type])} tone={p.item.type === 'rev' ? 'rev' : 'plain'} />
                         <Text size="md" numberOfLines={1} style={{ flex: 1 }} color={p.decision === 'skip' ? 'textTertiary' : 'text'}>
                           {p.item.text}
                         </Text>
                         {dup ? <DupFlag needId={dup} /> : null}
-                        {fixed ? null : <Pressable testID="rv-move" accessibilityRole="button" accessibilityLabel={t('rv.moveTo')} hitSlop={6} onPress={() => setMoving(moving === p.item.id ? null : p.item.id)} style={[styles.mv, moving === p.item.id && styles.mvOn]}>
-                          <Icon name="swap" size={16} color={moving === p.item.id ? 'text' : 'textTertiary'} />
+                        {fixed ? null : <Pressable testID="rv-move" accessibilityRole="button" accessibilityLabel={t('rv.moveTo')} hitSlop={6} onPress={() => setPicker({ itemIds: [p.item.id], current: 'projectId' in p.target ? p.target.projectId : null })} style={styles.mv}>
+                          <Icon name="swap" size={16} color="textTertiary" />
                         </Pressable>}
                       </Pressable>
-                      {moving === p.item.id ? (
-                        <View style={styles.picker}>
-                          <Text size="xs" color="textTertiary">
-                            {t('rv.moveTo')}
-                          </Text>
-                          {[...places, NEW].map((to) => {
-                            const on = sameTarget(to, p.target);
-                            return (
-                              <Pressable key={targetKey(to)} accessibilityRole="button" onPress={() => (setItem(p.item.id, { target: to }), setMoving(null))} style={[styles.pko, on && styles.pkoOn]}>
-                                <Text size="sm" weight={on ? 'semibold' : 'regular'} tight>
-                                  {'projectId' in to ? P.name(to.projectId) : t('rv.newProject')}
-                                </Text>
-                              </Pressable>
-                            );
-                          })}
-                        </View>
-                      ) : null}
                       {openRow === p.item.id ? (
                         <View style={{ paddingHorizontal: 8, paddingBottom: 8 }}>
                           <ItemCard p={p} busy={busy} set={(patch) => setItem(p.item.id, patch)} />
@@ -608,6 +657,8 @@ export function MaterialReview({
     return (
       <ScrollView testID="rv-newproject" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
         <MaterialCard m={m} />
+        {aiNote}
+        {pickerSheet}
         <NewProjectCard
           m={m}
           form={form}
@@ -615,10 +666,7 @@ export function MaterialReview({
           plan={plan}
           busy={busy}
           onCreate={() => void send(true)}
-          onExisting={() => {
-            const alt = m.routing?.candidates[0]?.projectId ?? P.ids[0];
-            if (alt) retarget({ projectId: alt });
-          }}
+          onExisting={() => setPicker({ current: null })}
         />
       </ScrollView>
     );
@@ -631,6 +679,8 @@ export function MaterialReview({
   return (
     <ScrollView testID="rv-suggest" contentContainerStyle={styles.scroll}>
       {readLine}
+      {aiNote}
+      {pickerSheet}
       {menu ? (
         <View testID="rv-menu" style={[styles.alts, { marginTop: 8 }]}>
           {onReanalyze ? (
@@ -648,15 +698,18 @@ export function MaterialReview({
         </View>
       ) : null}
       <View style={styles.sug}>
-        <Text size="sm" weight="semibold" color="textTertiary">
-          {t('rv.suggest')}
-        </Text>
-        <View style={[styles.row, { gap: 10, marginTop: 4 }]}>
-          <Bar color={P.color(pid)} h={24} />
-          <Text weight="semibold" tight style={styles.sname} numberOfLines={2}>
-            {P.name(pid)}
+        <Pressable testID="rv-pick" accessibilityRole="button" disabled={fixed} onPress={() => setPicker({ current: pid })}>
+          <Text size="sm" weight="semibold" color="textTertiary">
+            {t('rv.suggest')}
           </Text>
-        </View>
+          <View style={[styles.row, { gap: 10, marginTop: 4 }]}>
+            <Bar color={P.color(pid)} h={24} />
+            <Text weight="semibold" tight style={styles.sname} numberOfLines={2}>
+              {P.name(pid)}
+            </Text>
+            {fixed ? null : <Icon name="down" size={18} color="textTertiary" />}
+          </View>
+        </Pressable>
         {reason.length ? (
           <Text size="md" color="textSecondary" style={{ lineHeight: 23, marginTop: 8 }}>
             {reason.map((r, k) =>
@@ -715,7 +768,7 @@ function GroupHead({ target, n, form }: { target: Target; n: number; form: NewPr
   const { fmtDay } = useDates();
   const P = useProjects();
   const pid = 'projectId' in target ? target.projectId : null;
-  const round = pid ? currentOrLatestRound(live, pid as Id) : null;
+  const round = pid ? deadlineOf(live, pid as Id) : null;
   return (
     <View style={styles.pgh}>
       <Bar color={pid ? P.color(pid) : colors.textTertiary} h={30} />
@@ -866,6 +919,7 @@ const styles = StyleSheet.create({
   ckRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   ck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   ckOn: { backgroundColor: colors.success, borderColor: colors.success },
+  skel: { height: 14, borderRadius: 7, backgroundColor: colors.surface },
   switchRow: { flexDirection: 'row', alignItems: 'center', gap: 8, alignSelf: 'flex-start', paddingVertical: 2 },
   switch: { width: 34, height: 20, borderRadius: 10, backgroundColor: colors.borderStrong, padding: 2, justifyContent: 'center' },
   switchOn: { backgroundColor: colors.success },

@@ -20,4 +20,11 @@ export const INBOX_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   'inbox.undo': async ({ p, req, deps }) => inbox(deps).undo(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.retry': async ({ p, req, deps }) => inbox(deps).retry(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.remove': async ({ p, req, deps }) => inbox(deps).remove(p.userId, reqString(req.materialId, 'materialId')),
+  'inbox.reroute': async ({ p, req, deps }) => {
+    if (req.projectId !== undefined && typeof req.projectId !== 'string') throw new ApiError('BAD_REQUEST', { field: 'projectId' });
+    if (req.itemIds !== undefined && (!Array.isArray(req.itemIds) || req.itemIds.some((x) => typeof x !== 'string'))) throw new ApiError('BAD_REQUEST', { field: 'itemIds' });
+    return inbox(deps).reroute(p.userId, reqString(req.materialId, 'materialId'), req);
+  },
+  'inbox.settings': async ({ p, deps }) => inbox(deps).settings(p.userId),
+  'inbox.setSettings': async ({ p, req, deps }) => inbox(deps).setSettings(p.userId, req.analyzer),
 };

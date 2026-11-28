@@ -1,5 +1,5 @@
 import type { Id, IsoDate, Need, Project, Round, State } from '@meetless/core';
-import { currentRound, projectNeeds, projectRounds, readableProjectIds } from '@meetless/core';
+import { currentDeadline, projectNeeds, projectRounds, readableProjectIds } from '@meetless/core';
 import type { InboxItem, InboxRouting } from '@meetless/api';
 import type { ProjectAi } from '../agents/deepseek';
 
@@ -23,13 +23,13 @@ Rules:
 - dueConflict: the item names the same work as an existing need of its project but a different deadline than that need's.
 - Never invent ids or codes. Reasons in Chinese, short, no dot symbols.`;
 
-interface ProjectBrief {
+export interface ProjectBrief {
   project: Project;
   needs: Need[];
   rounds: Round[];
 }
 
-function briefs(view: State, userId: Id): ProjectBrief[] {
+export function briefs(view: State, userId: Id): ProjectBrief[] {
   return [...readableProjectIds(view, userId)]
     .map((id) => view.projects[id]!)
     .filter((p) => p && !p.archived)
@@ -68,10 +68,26 @@ async function byModel(
   material: { title: string; summary: string | null; due: { date: IsoDate; quote: string | null } | null },
   items: InboxItem[],
 ): Promise<RouteResult | null> {
-  const projects = all
+  const projects = projectsDigest(view, all);
+  const list = items.map((i) => `${i.id} [${i.type}] ${i.text}${i.due ? ` (due ${i.due})` : ''}`).join('\n');
+  const user = `Material: ${material.title}\nSummary: ${material.summary ?? '-'}\nDeadline: ${material.due ? `${material.due.date} 「${material.due.quote ?? ''}」` : '-'}\n\nItems:\n${list}\n\nProjects:\n${projects}`;
+  const text = await ai.json(userId, 'route', ROUTE_PROMPT, user, 1500);
+  if (!text) return null;
+  let j: Record<string, unknown>;
+  try {
+    j = JSON.parse(text) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+  return applyAnswer(view, all, items, j);
+}
+
+/** The user's projects as text: id, name, goal, current and open deadlines, needs (code, title, due). */
+export function projectsDigest(view: State, all: ProjectBrief[]): string {
+  return all
     .slice(0, 30)
     .map((b) => {
-      const cur = currentRound(view, b.project.id);
+      const cur = currentDeadline(view, b.project.id);
       const rounds = b.rounds
         .filter((r) => r.status !== 'delivered')
         .slice(0, 6)
@@ -85,16 +101,13 @@ async function byModel(
       return `Project ${b.project.id} "${b.project.name}"${b.project.description ? `: ${b.project.description.slice(0, 160)}` : ''}${cur ? ` | current: ${cur.title}` : ''}${rounds ? ` | deadlines: ${rounds}` : ''}\n${needs || '  (no needs)'}`;
     })
     .join('\n\n');
-  const list = items.map((i) => `${i.id} [${i.type}] ${i.text}${i.due ? ` (due ${i.due})` : ''}`).join('\n');
-  const user = `Material: ${material.title}\nSummary: ${material.summary ?? '-'}\nDeadline: ${material.due ? `${material.due.date} 「${material.due.quote ?? ''}」` : '-'}\n\nItems:\n${list}\n\nProjects:\n${projects}`;
-  const text = await ai.json(userId, 'route', ROUTE_PROMPT, user, 1500);
-  if (!text) return null;
-  let j: Record<string, unknown>;
-  try {
-    j = JSON.parse(text) as Record<string, unknown>;
-  } catch {
-    return null;
-  }
+}
+
+/**
+ * A routing answer (DeepSeek's, or Claude Code's final JSON) checked against the real projects and
+ * needs: unknown ids and codes are dropped; null when nothing usable is left.
+ */
+export function applyAnswer(view: State, all: ProjectBrief[], items: InboxItem[], j: Record<string, unknown>): RouteResult | null {
   const byId = new Map(all.map((b) => [b.project.id, b]));
   const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
   const noDots = (s: string) => s.replace(/[·•●]/g, ' ').slice(0, 200);
@@ -197,4 +210,34 @@ function byRules(view: State, all: ProjectBrief[], material: { title: string; su
       return { ...i, projectId: top.project.id, duplicateOf: same.id };
     }),
   };
+}
+
+const CHECK_PROMPT = `These work items now belong to the project below. For each, compare with the project's needs.
+Answer with JSON only: {"items":[{"id":"<item id>","duplicateOf":"<need code>"|null,"revises":"<need code>"|null,"dueConflict":"<need code>"|null}]}
+- duplicateOf: the same work as an existing need. revises: changes an existing need's detail. dueConflict: the same work with a different deadline.
+- Never invent codes.`;
+
+/** Reroute: the items (already extracted) re-checked against one chosen project, by the model or the rules. */
+export async function checkAgainst(ai: ProjectAi | undefined, view: State, userId: Id, projectId: Id, items: InboxItem[]): Promise<InboxItem[]> {
+  const b = briefs(view, userId).find((x) => x.project.id === projectId);
+  const fresh = items.map((it) => {
+    const { duplicateOf: _d, conflict: _c, revNeedId: _r, createsRound: _cr, ...rest } = it;
+    return { ...rest, type: it.type === 'rev' ? ('need' as const) : it.type, projectId };
+  });
+  if (!b) return fresh;
+  if (ai?.enabled) {
+    const needs = b.needs.filter((n) => n.status !== 'dropped').slice(-40).map((n) => `${n.code} ${n.title.replace(/\s+/g, ' ').slice(0, 80)}${dueOf(view, n) ? ` (due ${dueOf(view, n)})` : ''}`).join('\n');
+    const user = `Project "${b.project.name}"\nNeeds:\n${needs || '(none)'}\n\nItems:\n${fresh.map((i) => `${i.id} ${i.text}${i.due ? ` (due ${i.due})` : ''}`).join('\n')}`;
+    const text = await ai.json(userId, 'route', CHECK_PROMPT, user, 800).catch(() => null);
+    if (text) {
+      try {
+        const j = JSON.parse(text) as Record<string, unknown>;
+        const r = applyAnswer(view, [b], fresh, { candidates: [{ projectId, reason: '' }], items: (Array.isArray(j.items) ? j.items : []).map((x) => ({ ...(x as object), projectId })) });
+        if (r) return r.items;
+      } catch {
+        // the rules below
+      }
+    }
+  }
+  return byRules(view, [b], { title: '', summary: null, due: null }, fresh).items.map((i) => ({ ...i, projectId }));
 }

@@ -57,6 +57,10 @@ export interface ReviewMaterial {
   routing: Routing | null;
   projectIds?: string[];
   error?: { code: string; message: string } | null;
+  stage?: string;
+  /** Who analysed it; `fallbackReason` is set when the server fell back to DeepSeek. */
+  analyzer?: 'claude-code' | 'deepseek' | string;
+  fallbackReason?: string | null;
   committed?: { batchId: string; at: string; projectIds: string[]; created: number; merged: number; changedDue: number; undoUntil: string } | null;
 }
 

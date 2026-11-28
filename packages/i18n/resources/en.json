@@ -907,6 +907,8 @@
   "xp.check": "Mark done",
   "xp.uncheck": "Undo done",
   "xp.pasteOffer": "Paste what you just copied?",
+  "xp.inboxAnalyzer": "Inbox analysis",
+  "xp.inboxAnalyzerHint": "Which model reads incoming material. If Claude Code fails or times out, DeepSeek takes over.",
   "need.next": "Next",
   "need.notStarted": "{code} not started",
   "need.others": "Other deadlines",
@@ -1135,5 +1137,18 @@
   "inb.src.drop": "Dropped in",
   "inb.src.share": "Shared",
   "rv.newRound": "New deadline {d}",
-  "rv.facts.noRound": "No deadline on {d} yet; goes under the current one"
+  "rv.facts.noRound": "No deadline on {d} yet; goes under the current one",
+  "rv.picker.search": "Search projects",
+  "rv.picker.suggest": "Suggested",
+  "rv.picker.all": "All projects",
+  "rv.picker.archived": "{n} archived",
+  "rv.picker.noRound": "No deadline yet",
+  "rv.rerouting": "Re-checking against {name}",
+  "rv.deepseek": "Analysed with DeepSeek this time",
+  "inb.elapsed": "{n}s",
+  "inb.byDeepseek": "Analysed with DeepSeek this time",
+  "cc.tool.projects": "Look at your projects",
+  "cc.tool.needs": "Look at the needs of {what}",
+  "cc.tool.need": "Look at need {what}",
+  "cc.tool.artifact": "Read artifact {what}"
 }

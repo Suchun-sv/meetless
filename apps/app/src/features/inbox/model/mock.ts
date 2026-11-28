@@ -97,16 +97,26 @@ function bump(m: InboxMaterial, patch: Partial<InboxMaterial>) {
   Object.assign(m, patch, { rev: m.rev + 1 });
 }
 
-/** The scripted analysis: reading pages, typing the summary, the due date, items one by one, routing, done. */
-async function play(m: InboxMaterial, paged: boolean) {
+/** A Claude Code tool call: running, then done a moment later. */
+async function step(m: InboxMaterial, id: string, tool: string, summary: string, stage: 'reading' | 'extracting' | 'routing' | 'checking', ms = 900) {
+  bump(m, { steps: [...(m.steps ?? []), { id, tool, summary, stage, ok: null, at: now() }] });
+  await wait(ms);
+  bump(m, { steps: (m.steps ?? []).map((x) => (x.id === id ? { ...x, ok: true } : x)) });
+}
+
+/** The scripted analysis: reading pages, typing the summary, the due date, items one by one, routing, done. With Claude Code its tool calls come in between. */
+async function play(m: InboxMaterial, paged: boolean, deepseek = false) {
   const pages = paged ? 6 : 0;
-  bump(m, { status: 'analyzing', stage: 'reading', progress: paged ? { page: 1, pages } : null, pages: paged ? pages : undefined });
+  const cc = !deepseek;
+  bump(m, { status: 'analyzing', stage: 'reading', progress: paged ? { page: 1, pages } : null, pages: paged ? pages : undefined, analyzer: deepseek ? 'deepseek' : 'claude-code', ...(deepseek ? { fallbackReason: 'CC_UNAVAILABLE' } : {}), steps: [] });
+  if (cc) await step(m, 's1', 'Read', m.title, 'reading', 700);
   for (let p = 2; p <= pages; p++) {
     await wait(500);
     bump(m, { progress: { page: p, pages } });
   }
   await wait(400);
   bump(m, { stage: 'extracting' });
+  if (cc) await step(m, 's2', 'mcp__meetless__list_projects', '', 'extracting', 800);
   const summary = '第 4 次作业的批改要求：共 48 份报告，按评分表打分并写评语，12月10日 前在课程系统提交成绩。';
   for (let i = 0; i < summary.length; i += 6) {
     await wait(120);
@@ -123,7 +133,12 @@ async function play(m: InboxMaterial, paged: boolean) {
     bump(m, { items: [...m.items, it] });
   }
   bump(m, { stage: 'routing' });
-  await wait(1500);
+  if (cc) {
+    await step(m, 's3', 'mcp__meetless__list_needs', '课程助教', 'routing', 900);
+    await step(m, 's4', 'mcp__meetless__search', '批改 评分表', 'routing', 700);
+    bump(m, { stage: 'checking' });
+    await step(m, 's5', 'mcp__meetless__get_need_context', 'N3', 'checking', 800);
+  } else await wait(1500);
   const pid = '@P2';
   bump(m, {
     status: 'ready',
@@ -165,7 +180,8 @@ export const mockInbox = {
         const title = isFile ? name || '文件' : String(input.text ?? '').split('\n')[0]!.slice(0, 30) || '粘贴的文字';
         const nm = material({ id: nid, kind, title, source: kind === 'text' ? '粘贴' : kind === 'pdf' ? 'PDF' : kind === 'image' ? '图片' : '文档', status: 'analyzing', ...(isFile ? { sizeBytes: 1_200_000 } : {}) });
         store.set(nid, nm);
-        void play(nm, kind === 'pdf');
+        // `#deepseek` in a pasted text plays the fallback (the server could not use Claude Code).
+        void play(nm, kind === 'pdf', /#deepseek/i.test(String(input.text ?? '')));
         return { id: nid, rev: nm.rev, existing: false } as T;
       }
       case 'inbox.commit': {
@@ -180,6 +196,12 @@ export const mockInbox = {
       case 'inbox.retry':
         if (m) void play(m, m.kind === 'pdf');
         return { rev: m?.rev ?? 0 } as T;
+      case 'inbox.reroute': {
+        if (!m) throw new Error('NOT_FOUND');
+        const pid = String(input.projectId ?? '@P0');
+        bump(m, { projectIds: [pid], counts: { ...m.counts, projects: 1 }, items: m.items.map((x) => ({ ...x, projectId: pid })), routing: { candidates: [{ projectId: pid, reason: '你选的项目' }] } });
+        return real({ ...m, items: [...m.items] }) as T;
+      }
       case 'inbox.remove':
         store.delete(id);
         return { ok: true } as T;

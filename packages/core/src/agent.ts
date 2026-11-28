@@ -1,6 +1,5 @@
 import { cardFromText, homeItems, myProjectIds, weeklyCard } from './dashboard';
-import { currentRound } from './reducer';
-import { handoffStaleness, membersOf, needByCode, projectNeeds, projectRounds, questionId, questions, toConfirm } from './queries';
+import { currentDeadline, handoffStaleness, membersOf, needByCode, projectNeeds, projectRounds, questionId, questions, toConfirm } from './queries';
 import { looksLikeAdd, looksLikeQuestion } from './detect';
 import { groupByNeed, materialHits, search, type SearchHit } from './search';
 import { codesIn, daysBetween, tokens } from './text';
@@ -227,7 +226,7 @@ export function answer(view: State, req: AgentRequest): AgentReply {
     return reply({ intent: 'deadlines', items, cites: items.map((i) => i.roundId) });
   }
   if (DELIVERY.test(text) && projectId) {
-    const r = currentRound(view, projectId);
+    const r = currentDeadline(view, projectId);
     const lines = projectNeeds(view, projectId)
       .filter((n) => n.privateTo === null && n.kind === 'ext' && r && n.roundId === r.id)
       .map((n) => ({ needId: n.id, status: n.status }));
@@ -290,7 +289,7 @@ export function answer(view: State, req: AgentRequest): AgentReply {
   const counts = { doing: 0, todo: 0, met: 0 };
   let round: { roundId: Id; daysLeft: number } | null = null;
   for (const pid of pids) {
-    const r = currentRound(view, pid);
+    const r = currentDeadline(view, pid);
     if (projectId && r && !r.span) round = { roundId: r.id, daysLeft: daysBetween(today, r.due) };
     for (const n of projectNeeds(view, pid)) {
       if (n.privateTo !== null || (r && n.roundId !== r.id)) continue;

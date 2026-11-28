@@ -112,6 +112,8 @@ export interface TokenRow {
   revokedAt: IsoTime | null;
   /** An agent token that reaches this one project only (a project's Claude Code session); null = all of the user's. */
   projectId?: Id | null;
+  /** May only read (the inbox's Claude Code analysis): every write route refuses it. */
+  readOnly?: boolean;
 }
 
 /** A project's folder for its Claude Code session (`<cc home>/<folder>`), bound by project id. */
@@ -187,5 +189,8 @@ export interface AccountStore {
   inboxOf(userId: Id): Promise<InboxRow[]>;
   putInbox(r: InboxRow): Promise<void>;
   deleteInbox(id: string): Promise<void>;
+  /** Per-user server-side settings (the inbox analyzer, its token), as JSON. */
+  userSettings(userId: Id): Promise<Record<string, unknown> | null>;
+  putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void>;
   close(): Promise<void>;
 }
