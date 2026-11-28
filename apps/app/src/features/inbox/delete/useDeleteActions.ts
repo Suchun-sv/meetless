@@ -152,7 +152,7 @@ export function useDeleteActions(open: (c: InboxCard) => void, look: (c: InboxCa
           return [{ label: t('del.delete'), icon: 'x', tone: 'red', onPress: () => askDelete([c]), testID: 'swipe-delete' }];
         case 'committed':
           return [
-            { label: t('inb.undo'), icon: 'left', tone: 'grey', onPress: () => void undoNow(c), testID: 'swipe-undo' },
+            { label: t('inb.undo'), icon: 'undo', tone: 'grey', onPress: () => void undoNow(c), testID: 'swipe-undo' },
             { label: t('del.remove'), icon: 'x', tone: 'red', onPress: () => setRemoving([c]), testID: 'swipe-remove' },
           ];
         case 'empty':

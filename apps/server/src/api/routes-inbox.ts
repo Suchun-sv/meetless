@@ -24,6 +24,7 @@ export const INBOX_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   'inbox.get': async ({ p, req, deps }) => inbox(deps).get(p.userId, reqString(req.materialId, 'materialId'), optInt(req.rev, 'rev')),
   'inbox.commit': async ({ p, req, deps }) => inbox(deps).commit(p.userId, reqString(req.materialId, 'materialId'), req),
   'inbox.undo': async ({ p, req, deps }) => inbox(deps).undo(p.userId, reqString(req.materialId, 'materialId')),
+  'inbox.undoPreview': async ({ p, req, deps }) => inbox(deps).undoPreview(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.retry': async ({ p, req, deps }) => inbox(deps).retry(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.remove': async ({ p, req, deps }) => inbox(deps).remove(p.userId, reqString(req.materialId, 'materialId'), mode(req.mode)),
   'inbox.removeMany': async ({ p, req, deps }) => {

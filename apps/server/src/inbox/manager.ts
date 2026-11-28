@@ -11,7 +11,7 @@ import {
   type Need,
   type Scene,
 } from '@meetless/core';
-import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxRemoveMode, InboxSettings, InboxSource, InboxTrashCard } from '@meetless/api';
+import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxRemoveMode, InboxSettings, InboxSource, InboxTrashCard, InboxUndoPreview } from '@meetless/api';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashSecret, newToken } from '../accounts/secrets';
@@ -38,6 +38,10 @@ interface Batch {
   summary: InboxCommitRes;
   at: string;
   plan: UndoStep[];
+  /** Item id -> the need it created, merged into, revised or moved (batches before 2026-11-28 20:00 have none). */
+  needOf?: Record<string, Id>;
+  /** The log head right after the commit: later events are changes since. */
+  seq?: number;
 }
 
 /** A material's whole record (`ml_inbox.doc`): what the client sees, the text read from it, and its last commit. */
@@ -255,7 +259,7 @@ export class InboxManager {
   async get(userId: Id, id: string, rev: number | undefined): Promise<InboxMaterial> {
     if (id.startsWith('input:') || id.startsWith('proposal:')) {
       const row = await this.deps.accounts.inbox(id);
-      if (row && row.userId === userId) return (row.doc as Doc).material;
+      if (row && row.userId === userId) return this.withNeedIds(userId, row.doc as Doc);
       return this.virtual(userId, id);
     }
     let { doc } = await this.load(userId, id, true);
@@ -272,7 +276,7 @@ export class InboxManager {
       });
       doc = (await this.load(userId, id, true)).doc;
     }
-    return doc.material;
+    return this.withNeedIds(userId, doc);
   }
 
   private card(m: InboxMaterial): InboxCard {
@@ -951,6 +955,7 @@ export class InboxManager {
     let changedDue = 0;
     let revised = 0;
     const projectIds = new Set<Id>();
+    const needOf: Record<string, Id> = {};
     /** Before a revision goes in: what the need said, for undo. */
     const noteRevision = (needId: Id | null | undefined, inputId: Id, extractId: Id) => {
       const n = needId ? this.deps.service.view(userId).needs[needId] : null;
@@ -978,11 +983,13 @@ export class InboxManager {
         else if (a.action === 'merge') {
           await this.submit(userId, { type: 'proposal.rejected', payload: { proposalId: p.id } } as Command);
           merged += await this.recordMerge(userId, p.projectId, a.mergeInto!, m.title, p.title, plan);
+          needOf[a.itemId] = a.mergeInto!;
         } else {
           const needId = `n-${randomUUID()}`;
           const roundId = a.due ? await this.roundFor(userId, p.projectId, a.due, p.title, made, a.createRound === true, plan) : null;
           await this.submit(userId, { type: 'proposal.accepted', payload: { proposalId: p.id, needId, roundId } } as Command);
           plan.push({ t: 'need', needId, kind: p.kind === 'hyp' ? 'hyp' : 'ext' });
+          needOf[a.itemId] = needId;
           created++;
         }
         projectIds.add(p.projectId);
@@ -998,15 +1005,18 @@ export class InboxManager {
           if (a.action === 'merge') {
             await this.submit(userId, { type: 'extract.ignored', payload: { inputId: input.id, extractId: x.id } } as Command);
             merged += await this.recordMerge(userId, input.projectId, a.mergeInto!, input.title, x.text, plan);
+            needOf[a.itemId] = a.mergeInto!;
           } else if (x.type === 'new' || x.type === 'hyp') {
             const needId = `n-${randomUUID()}`;
             const due = a.due !== undefined ? a.due : x.due;
             const roundId = due ? await this.roundFor(userId, input.projectId, due, x.text, made, a.createRound === true, plan) : null;
             await this.submit(userId, { type: 'extract.accepted', payload: { inputId: input.id, extractId: x.id, needId, ...(roundId ? { roundId } : {}) } } as Command);
             plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' }, { t: 'work', workId: `${input.id}:${x.id}` });
+            needOf[a.itemId] = needId;
             created++;
           } else {
             if (x.type === 'rev') noteRevision(x.needId, input.id, x.id);
+            if (x.type === 'rev' && x.needId) needOf[a.itemId] = x.needId;
             await this.submit(userId, { type: 'extract.accepted', payload: { inputId: input.id, extractId: x.id } } as Command);
           }
         }
@@ -1063,6 +1073,7 @@ export class InboxManager {
             if (a.action === 'merge') {
               await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id } } as Command);
               merged += await this.recordMerge(userId, pid, a.mergeInto!, m.title, it.text, plan);
+              needOf[a.itemId] = a.mergeInto!;
             } else if (it.conflict) {
               if (a.conflict === 'apply') {
                 const need = this.deps.service.view(userId).needs[it.conflict.needId];
@@ -1071,6 +1082,7 @@ export class InboxManager {
                   await this.submit(userId, { type: 'need.updated', payload: { needId: need.id, roundId } } as Command);
                   plan.push({ t: 'moved', needId: need.id, roundId: need.roundId });
                   changedDue++;
+                  needOf[a.itemId] = need.id;
                 }
                 await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id } } as Command);
               } else await this.submit(userId, { type: 'extract.ignored', payload: { inputId, extractId: x.id } } as Command);
@@ -1079,9 +1091,11 @@ export class InboxManager {
               const roundId = x.due ? await this.roundFor(userId, pid, x.due, it.text, made, a.createRound === true, plan) : null;
               await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id, needId, ...(roundId ? { roundId } : {}) } } as Command);
               plan.push({ t: 'need', needId, kind: x.type === 'hyp' ? 'hyp' : 'ext' }, { t: 'work', workId: `${inputId}:${x.id}` });
+              needOf[a.itemId] = needId;
               created++;
             } else {
               if (x.type === 'rev') noteRevision(x.needId, inputId, x.id);
+              if (x.type === 'rev' && x.needId) needOf[a.itemId] = x.needId;
               await this.submit(userId, { type: 'extract.accepted', payload: { inputId, extractId: x.id } } as Command);
             }
           }
@@ -1101,7 +1115,7 @@ export class InboxManager {
       revised,
       undoUntil: new Date(this.deps.cfg.now().getTime() + UNDO_MS).toISOString(),
     };
-    doc.batch = { summary, at: this.now(), plan };
+    doc.batch = { summary, at: this.now(), plan, needOf, seq: this.deps.service.head };
     m.status = 'committed';
     m.committed = { ...summary, at: this.now() };
     await this.save(userId, doc, createdAt);
@@ -1163,16 +1177,129 @@ export class InboxManager {
     }
   }
 
+  /**
+   * Why undo is not allowed now, or null. Past the undo window; or, in a project with other members, the
+   * caller did not bring the material in (a row is its adder's own; an `input:` / `proposal:` one was
+   * brought in by the input's importer / the proposal's author).
+   */
+  private undoBlocked(userId: Id, id: string, batch: Batch): 'undoUntil' | 'addedBy' | null {
+    if (batch.summary.undoUntil < this.now()) return 'undoUntil';
+    const s = this.deps.service.view(userId);
+    const adder = id.startsWith('input:') ? s.inputs[id.slice(6)]?.importedBy : id.startsWith('proposal:') ? s.proposals[id.slice(9)]?.by : userId;
+    if (adder !== userId && batch.summary.projectIds.some((pid) => (s.projects[pid]?.memberIds.length ?? 0) > 1)) return 'addedBy';
+    return null;
+  }
+
+  /** Item id -> need: recorded at commit; for older batches, the need an accepted extract made, or the need a revision changed. */
+  private needsOf(userId: Id, id: string, doc: Doc): Record<string, Id> {
+    const b = doc.batch;
+    if (!b) return {};
+    if (b.needOf) return b.needOf;
+    const s = this.deps.service.view(userId);
+    const inputIds = b.plan.flatMap((x) => (x.t === 'input' ? [x.inputId] : []));
+    if (id.startsWith('input:')) inputIds.push(id.slice(6));
+    const out: Record<string, Id> = {};
+    for (const it of doc.material.items) {
+      for (const iid of inputIds) {
+        const x = s.inputs[iid]?.extracts.find((e) => e.id === it.id);
+        if (x?.resultNeedId) out[it.id] = x.resultNeedId;
+      }
+      if (!out[it.id] && it.type === 'rev' && it.revNeedId) out[it.id] = it.revNeedId;
+    }
+    return out;
+  }
+
+  /** A committed material's items name the need each one went to (`needId`). */
+  private withNeedIds(userId: Id, doc: Doc): InboxMaterial {
+    if (doc.material.status !== 'committed' || !doc.batch) return doc.material;
+    const map = this.needsOf(userId, doc.material.id, doc);
+    return { ...doc.material, items: doc.material.items.map((it) => (map[it.id] ? { ...it, needId: map[it.id] } : it)) };
+  }
+
+  /** What `undo` would do now, without writing: each need it touches, the deadlines and project it may take away, and changes since the commit. */
+  async undoPreview(userId: Id, id: string): Promise<InboxUndoPreview> {
+    const { doc } = await this.load(userId, id, true);
+    const b = doc.batch;
+    if (doc.material.status !== 'committed' || !b) throw new ApiError('BAD_REQUEST', { field: 'status' });
+    const s = this.deps.service.view(userId);
+    const itemOf = new Map(Object.entries(this.needsOf(userId, id, doc)).map(([item, need]) => [need, item]));
+    const items: InboxUndoPreview['items'] = [];
+    const add = (needId: Id, action: InboxUndoPreview['items'][number]['action'], extra: { from?: IsoDate | null; to?: IsoDate | null } = {}) => {
+      const n = s.needs[needId];
+      // Already deleted by hand: undo leaves it alone.
+      if (!n || items.some((x) => x.needId === needId && x.action === action)) return;
+      items.push({ itemId: itemOf.get(needId) ?? null, needId, projectId: n.projectId, code: n.code, title: n.title, kind: n.kind, action, ...extra });
+    };
+    for (const step of b.plan) {
+      if (step.t === 'need') add(step.needId, 'delete');
+      else if (step.t === 'revised') add(step.needId, 'restore');
+      else if (step.t === 'moved') {
+        const n = s.needs[step.needId];
+        const due = (rid: Id | null) => (rid ? (s.rounds[rid]?.due ?? null) : null);
+        add(step.needId, 'revert-due', { from: due(n?.roundId ?? null), to: due(step.roundId) });
+      } else if (step.t === 'work' && step.workId.startsWith('w-')) {
+        const w = s.work[step.workId];
+        if (w?.needId && !w.ignored) add(w.needId, 'unmerge');
+      }
+    }
+    const touched = new Set(items.filter((x) => x.action !== 'unmerge').map((x) => x.needId));
+    const deadlines = b.plan.flatMap((x) => {
+      const r = x.t === 'round' ? s.rounds[x.roundId] : null;
+      return r && !r.removed ? [{ roundId: r.id, projectId: r.projectId, title: r.title, due: r.due }] : [];
+    });
+    const np = b.plan.find((x) => x.t === 'project') as { projectId: Id } | undefined;
+    // Changes since the commit to the needs undo deletes or rewrites, by anyone (`byMe` marks the caller's own).
+    let from = b.seq;
+    if (from === undefined) {
+      from = 0;
+      for (let q = 1; q <= this.deps.service.head; q++) if ((this.deps.service.eventAt(q)?.recordedAt ?? '') <= b.at) from = q;
+    }
+    const changedSince: InboxUndoPreview['changedSince'] = [];
+    for (let q = from + 1; q <= this.deps.service.head; q++) {
+      const e = this.deps.service.eventAt(q);
+      if (!e) continue;
+      const pl = e.payload as Record<string, unknown>;
+      let needId: Id | null = null;
+      let what: InboxUndoPreview['changedSince'][number]['what'] | null = null;
+      if (e.type === 'need.status_set') [needId, what] = [pl.needId as Id, 'status'];
+      else if (e.type === 'need.updated') [needId, what] = [pl.needId as Id, pl.title !== undefined ? 'title' : pl.roundId !== undefined ? 'round' : pl.ownerId !== undefined ? 'owner' : 'parent'];
+      else if (e.type === 'need.revised') [needId, what] = [pl.needId as Id, 'text'];
+      else if (e.type === 'work.recorded' || e.type === 'work.linked') [needId, what] = [(pl.needId as Id | undefined) ?? null, 'work'];
+      else if (e.type === 'need.created') [needId, what] = [(pl.parentId as Id | undefined) ?? null, 'child'];
+      if (!needId || !what || !touched.has(needId)) continue;
+      const n = s.needs[needId]!;
+      changedSince.push({
+        needId,
+        code: n.code,
+        title: n.title,
+        what,
+        ...(what === 'status' ? { status: pl.status as Need['status'] } : {}),
+        by: e.actorId,
+        byName: this.deps.service.current.users[e.actorId]?.displayName ?? e.actorId,
+        byMe: e.actorId === userId,
+        at: e.recordedAt,
+      });
+    }
+    const blocked = this.undoBlocked(userId, id, b);
+    return {
+      allowed: blocked === null,
+      ...(blocked ? { reason: blocked } : {}),
+      undoUntil: b.summary.undoUntil,
+      projectIds: b.summary.projectIds,
+      items,
+      deadlines,
+      newProject: np && s.projects[np.projectId] && !s.projects[np.projectId]!.archived ? np.projectId : null,
+      changedSince,
+    };
+  }
+
   async undo(userId: Id, id: string): Promise<{ ok: true }> {
     const { doc, createdAt } = await this.load(userId, id);
     const m = doc.material;
     if (m.status !== 'committed' || !doc.batch) throw new ApiError('BAD_REQUEST', { field: 'status' });
-    if (doc.batch.summary.undoUntil < this.now()) throw new ApiError('BAD_REQUEST', { field: 'undoUntil' });
-    // In a project with other members only whoever brought the material in takes it back. A row is its
-    // adder's own; an `input:` / `proposal:` one was brought in by the input's importer / the proposal's author.
-    const s = this.deps.service.view(userId);
-    const adder = id.startsWith('input:') ? s.inputs[id.slice(6)]?.importedBy : id.startsWith('proposal:') ? s.proposals[id.slice(9)]?.by : userId;
-    if (adder !== userId && doc.batch.summary.projectIds.some((pid) => (s.projects[pid]?.memberIds.length ?? 0) > 1)) throw new ApiError('NOT_AUTHORISED', { field: 'addedBy' });
+    const blocked = this.undoBlocked(userId, id, doc.batch);
+    if (blocked === 'undoUntil') throw new ApiError('BAD_REQUEST', { field: 'undoUntil' });
+    if (blocked === 'addedBy') throw new ApiError('NOT_AUTHORISED', { field: 'addedBy' });
     await this.revert(userId, doc.batch.plan);
     doc.batch = null;
     m.status = 'ready';

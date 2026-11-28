@@ -174,6 +174,20 @@ export const restoreMaterial = (api: ApiFn, materialId: string) => call<{ ok: tr
 /** For good. Sources that project items still cite stay openable. */
 export const purgeMaterial = (api: ApiFn, materialId: string) => call<{ ok: true }>(api, 'inbox.purge', { materialId });
 
+/** D4: what 「撤销并删除」 would do, from the server (S2's inbox.undoPreview). */
+export interface InboxUndoPreview {
+  /** False past `undoUntil`, or (`addedBy`) in a shared project when someone else brought it in. */
+  allowed: boolean;
+  reason?: 'undoUntil' | 'addedBy';
+  undoUntil: string;
+  projectIds: string[];
+  items: { itemId: string | null; needId: string; projectId: string; code: string; title: string; kind: string; action: 'delete' | 'restore' | 'revert-due' | 'unmerge'; from?: string | null; to?: string | null }[];
+  deadlines: { roundId: string; projectId: string; title: string; due: string }[];
+  newProject: string | null;
+  changedSince: { needId: string; code: string; title: string; what: string; status?: string; by: string; byName: string; byMe: boolean; at: string }[];
+}
+export const undoPreview = (api: ApiFn, materialId: string) => call<InboxUndoPreview>(api, 'inbox.undoPreview', { materialId });
+
 /** Seeds the mock with the signed-in user's projects so its suggestions name real ones. */
 export const seedMockProjects = (ids: string[]) => mockInbox.seed(ids);
 

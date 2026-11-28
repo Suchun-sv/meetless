@@ -17,6 +17,7 @@ export type IconName =
   | 'x'
   | 'info'
   | 'left'
+  | 'undo'
   | 'right'
   | 'chevUp'
   | 'package'
@@ -88,6 +89,13 @@ export function Icon({ name, size = 18, color = colors.textTertiary, stroke = 2 
               <>
                 <Circle cx={12} cy={12} r={10} {...p} />
                 <Path d="M12 16v-4M12 8h.01" {...p} />
+              </>
+            );
+          case 'undo':
+            return (
+              <>
+                <Path d="M9 14 4 9l5-5" {...p} />
+                <Path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" {...p} />
               </>
             );
           case 'left':

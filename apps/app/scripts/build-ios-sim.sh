@@ -1,6 +1,7 @@
 #!/bin/bash
 # Meetless Expo iOS simulator build and screenshots, headless (run on the Mac under nohup).
-#   ML_WORKTREE   checkout of the repo to build        (default $HOME/github/meetless-expo)
+#   ML_WORKTREE   checkout of the repo to build        (default $HOME/github/meetless-expo; if it is on a
+#                 branch, a detached worktree is made under $ML_BUILD_DIR instead, so no branch moves)
 #   ML_BUILD_DIR  derived data, logs, shots, token     (default $HOME/meetless-expo-build)
 #   ML_REF        git ref to build                      (default origin/expo)
 #   ML_SIM_NAME   simulator to use                      (default "iPhone 12 Pro Max"; 26.1 lacks CJK fonts)
@@ -25,7 +26,16 @@ UDID=$(xcrun simctl list devices available | grep -F "$NAME (" | head -1 | grep 
 mkdir -p "$B/shots"
 
 cd "$W"
-echo "== fetch $(date +%T)"; git fetch -q origin && git checkout -q --detach "$REF" && git log --oneline -1
+echo "== fetch $(date +%T)"; git fetch -q origin
+# Never move a branch someone works on: if $W is on a branch, build in a detached worktree of our own.
+if git symbolic-ref -q HEAD >/dev/null; then
+  W="$B/worktree"
+  if [ -d "$W" ]; then git -C "$W" checkout -q --detach "$REF"; else git worktree add -q --detach "$W" "$REF"; fi
+  cd "$W"
+else
+  git checkout -q --detach "$REF"
+fi
+git log --oneline -1
 echo "== install $(date +%T)"; npx -y pnpm@12.23.0 install --frozen-lockfile 2>&1 | tail -2
 cd apps/app
 export EXPO_PUBLIC_DEEPLINK_SIGNIN=1 EXPO_PUBLIC_SCREENSHOT_TOKEN="$(cat "$TOKEN_FILE")" EXPO_PUBLIC_SCREENSHOT_TOUR="$TOUR"

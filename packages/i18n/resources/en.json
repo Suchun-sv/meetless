@@ -1242,5 +1242,10 @@
   "del.purge": "Delete for good",
   "del.purgeOne": "Delete \"{title}\" for good?",
   "del.purgeAll": "Delete {n} materials for good?",
-  "del.purgeBody": "This can't be undone. Sources that project items still cite stay openable."
+  "del.purgeBody": "This can't be undone. Sources that project items still cite stay openable.",
+  "del.dlRow": "Deadline \"{title}\" {d}",
+  "del.projArchive": "The new project \"{name}\" will be archived.",
+  "del.changedBy": "{name} changed {code} to \"{status}\" after it was put in; undoing loses that change.",
+  "del.changedByWhat": "{name} edited {code} after it was put in; undoing loses those edits.",
+  "del.dueNone": "due back to none"
 }

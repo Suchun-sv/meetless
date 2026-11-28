@@ -6,8 +6,8 @@ import { useApp } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { Icon, type IconName } from '../../chat/ui/icons';
 
-/** iOS red for delete buttons (decision 1), from the theme once the token lands. */
-export const RED: string = (colors as unknown as Record<string, string>).destructive ?? colors.danger;
+/** iOS red for delete buttons and delete text (decision 1); not the deadline red. */
+export const RED: string = colors.destructive;
 
 export interface ConfirmSpec {
   title: string;

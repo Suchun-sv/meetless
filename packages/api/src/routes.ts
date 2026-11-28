@@ -68,6 +68,7 @@ export const API_ROUTES = {
   'inbox.get': { method: 'GET', path: '/v1/inbox/:materialId', auth: 'user', from: ['app'] },
   'inbox.commit': { method: 'POST', path: '/v1/inbox/:materialId/commit', auth: 'user', from: ['app'] },
   'inbox.undo': { method: 'POST', path: '/v1/inbox/:materialId/undo', auth: 'user', from: ['app'] },
+  'inbox.undoPreview': { method: 'GET', path: '/v1/inbox/:materialId/undo-preview', auth: 'user', from: ['app'] },
   'inbox.retry': { method: 'POST', path: '/v1/inbox/:materialId/retry', auth: 'user', from: ['app'] },
   'inbox.remove': { method: 'DELETE', path: '/v1/inbox/:materialId', auth: 'user', from: ['app'] },
   'inbox.removeMany': { method: 'POST', path: '/v1/inbox-remove', auth: 'user', from: ['app'] },

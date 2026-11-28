@@ -194,6 +194,8 @@ export interface ApiSpec {
   'inbox.get': { req: { materialId: string; rev?: number }; res: InboxMaterial };
   'inbox.commit': { req: { materialId: string } & InboxCommitReq; res: InboxCommitRes };
   'inbox.undo': { req: { materialId: string }; res: { ok: true } };
+  /** What `inbox.undo` (and 「撤销并删除」) would do now; writes nothing. */
+  'inbox.undoPreview': { req: { materialId: string }; res: InboxUndoPreview };
   'inbox.retry': { req: { materialId: string }; res: { rev: number } };
   /**
    * Soft delete (to 最近删除, purged after 30 days). A committed material: `hide` (default; what went
@@ -226,6 +228,27 @@ export interface ApiSpec {
 }
 
 export type InboxRemoveMode = 'hide' | 'undo';
+
+export interface InboxUndoPreview {
+  /** False: past `undoUntil`, or (`addedBy`) a project with other members and the caller did not bring it in. */
+  allowed: boolean;
+  reason?: 'undoUntil' | 'addedBy';
+  undoUntil: IsoTime;
+  projectIds: Id[];
+  /**
+   * `delete`: a need or hypothesis the commit created (deleted, restorable from the project's 最近删除);
+   * `restore`: a need the commit revised gets its earlier text back; `revert-due`: a need whose deadline
+   * the commit changed goes back (`from` now, `to` after); `unmerge`: the sentence merged into a need leaves it.
+   * Needs already deleted by hand are left out.
+   */
+  items: { itemId: string | null; needId: Id; projectId: Id; code: string; title: string; kind: NeedKind; action: 'delete' | 'restore' | 'revert-due' | 'unmerge'; from?: IsoDate | null; to?: IsoDate | null }[];
+  /** Deadlines the commit made: removed unless something else went under them since. */
+  deadlines: { roundId: Id; projectId: Id; title: string; due: IsoDate }[];
+  /** The project the commit made: archived unless something else went into it since. */
+  newProject: Id | null;
+  /** Changes since the commit to the needs undo deletes or rewrites (not merge targets), oldest first. */
+  changedSince: { needId: Id; code: string; title: string; what: 'status' | 'title' | 'round' | 'owner' | 'parent' | 'text' | 'work' | 'child'; status?: NeedStatus; by: Id; byName: string; byMe: boolean; at: IsoTime }[];
+}
 
 export interface InboxTrashCard extends InboxCard {
   deletedAt: IsoTime;
@@ -293,6 +316,8 @@ export interface InboxItem {
   page: number | null;
   /** The suggested project; null = the suggested new project. */
   projectId: Id | null;
+  /** A committed material: the need this item created, merged into, revised or moved. */
+  needId?: Id;
   /** The same thing as this existing need: 合并到. */
   duplicateOf?: Id;
   /** Contradicts an existing need (its deadline). */

@@ -49,10 +49,11 @@ function seedStore() {
     material({ id: 'm-mail', kind: 'mail', title: '陈老师：RE: TODS 扩展版和 Tutorial', source: '邮件', addedAt: ago(90), status: 'ready', counts: { items: 5, projects: 2, duplicates: 1, conflicts: 0 }, projectIds: [a, b], items, summary: '陈老师希望 TODS 扩展版补相关工作，Tutorial 讲义 12月10日 前交初稿。', routing: { candidates: [{ projectId: a, reason: 'TODS 扩展版是这篇论文的期刊版' }, { projectId: b, reason: 'Tutorial 讲义和这个项目的交付有关' }] } }),
     material({ id: 'proposal:mock', kind: 'proposal', title: 'Agent 提议：VLDB 投稿 N6 改成 12 页以内', source: '项目 Agent', addedAt: ago(60 * 14), status: 'ready', counts: { items: 1, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], items: [{ id: 'pr1', type: 'rev', text: 'N6 改成 12 页以内', projectId: a }], routing: { candidates: [{ projectId: a, reason: '项目 Agent 在这个项目里提的' }] } }),
     material({ id: 'm-chat', kind: 'chat', title: '微信：和李同学的聊天', source: '12 条消息', addedAt: ago(2), status: 'analyzing', stage: 'extracting', progress: null }),
-    material({ id: 'm-pdf', kind: 'pdf', title: '作业4_批改要求.pdf', source: 'PDF 6 页', addedAt: ago(60 * 20), status: 'committed', counts: { items: 3, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [c], committed: { projectIds: [c], count: 3 }, items: [
-      { id: 'p1', type: 'need', text: '作业4 按新标准批改', projectId: c },
-      { id: 'p2', type: 'need', text: '12月10日 前交成绩表', projectId: c },
-      { id: 'p3', type: 'hyp', text: '自动评分能覆盖大部分题目', projectId: c },
+    material({ id: 'm-pdf', kind: 'pdf', title: '作业4_批改要求.pdf', source: 'PDF 6 页', addedAt: ago(60 * 20), status: 'committed', counts: { items: 3, projects: 1, duplicates: 0, conflicts: 0 }, projectIds: [a], committed: { projectIds: [a], count: 3 }, items: [
+      // `needId`: the need each item became, as the server sends it on a committed material.
+      { id: 'p1', type: 'rev', text: 'N6 改成 12 页以内', projectId: a, revNeedId: `${a}:N6` },
+      { id: 'p2', type: 'hyp', text: '扩展版可以只改第 5 节', projectId: a, needId: `${a}:H2` },
+      { id: 'p3', type: 'need', text: 'TODS 扩展版补一节相关工作', projectId: a, needId: `${a}:N1` },
     ] }),
     material({ id: 'm-empty', kind: 'image', title: '截图 11月27日', source: '图片', addedAt: ago(60 * 30), status: 'empty' }),
     // For A2's review shots: B3 (one project, a duplicate and a due conflict), B7 (a new project), a failure.
@@ -238,6 +239,29 @@ export const mockInbox = {
         const ids = [...store.values()].filter((x) => x.status === 'committed' || x.status === 'empty').map((x) => x.id);
         for (const x of ids) trashIt(x, store.get(x)?.status === 'committed' ? 'hide' : 'pending');
         return { removed: ids.length } as T;
+      }
+      case 'inbox.undoPreview': {
+        if (!m || m.status !== 'committed') throw Object.assign(new Error('BAD_REQUEST'), { code: 'BAD_REQUEST' });
+        const a = '@P0';
+        const at = ago(60 * 3);
+        // m-pdf: a revision, two new needs and a moved deadline; Lin An has since started N1.
+        return real({
+          allowed: true,
+          undoUntil: new Date(Date.now() + 6 * DAY).toISOString(),
+          projectIds: m.committed?.projectIds ?? [a],
+          items: [
+            { itemId: 'p1', needId: `${a}:N6`, projectId: a, code: 'N6', title: 'N6 改成 12 页以内', kind: 'ext', action: 'restore' },
+            { itemId: 'p2', needId: `${a}:H2`, projectId: a, code: 'H2', title: '扩展版可以只改第 5 节', kind: 'hyp', action: 'delete' },
+            { itemId: 'p3', needId: `${a}:N1`, projectId: a, code: 'N1', title: 'TODS 扩展版补一节相关工作', kind: 'ext', action: 'delete' },
+            { itemId: null, needId: `${a}:N3`, projectId: a, code: 'N3', title: '实验跑完', kind: 'ext', action: 'revert-due', from: '2026-12-10', to: '2026-12-02' },
+          ],
+          deadlines: [{ roundId: 'r-mock', projectId: a, title: '作业4 批改', due: '2026-12-10' }],
+          newProject: null,
+          changedSince: [
+            { needId: `${a}:H2`, code: 'H2', title: '扩展版可以只改第 5 节', what: 'title', by: 'me', byName: 'Alex', byMe: true, at },
+            { needId: `${a}:N1`, code: 'N1', title: 'TODS 扩展版补一节相关工作', what: 'status', status: 'doing', by: 'u-lin', byName: 'Lin An', byMe: false, at },
+          ],
+        }) as T;
       }
       case 'inbox.trash': {
         const items = [...trash.values()]

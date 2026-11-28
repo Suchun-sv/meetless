@@ -1242,5 +1242,10 @@
   "del.purge": "永久删除",
   "del.purgeOne": "永久删除「{title}」？",
   "del.purgeAll": "永久删除 {n} 份材料？",
-  "del.purgeBody": "不能再恢复。项目里的条目引用的原文仍然可以打开。"
+  "del.purgeBody": "不能再恢复。项目里的条目引用的原文仍然可以打开。",
+  "del.dlRow": "截止「{title}」{d}",
+  "del.projArchive": "新建的项目「{name}」会归档。",
+  "del.changedBy": "{code} 放进后被 {name} 改成了「{status}」，撤销会丢掉这次修改。",
+  "del.changedByWhat": "{code} 放进后被 {name} 改过，撤销会丢掉这些修改。",
+  "del.dueNone": "截止改回无"
 }
