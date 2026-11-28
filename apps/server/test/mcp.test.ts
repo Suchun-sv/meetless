@@ -156,6 +156,7 @@ describe('MCP over Streamable HTTP at /mcp', () => {
       record_work: await call(c, 'record_work', { link: needLink(p, 'N1'), text: 'Drafted the CSV column list', effect: 'advance' }),
       propose_need: await call(c, 'propose_need', { projectId: p, kind: 'ext', title: 'Export to Excel as well', why: 'Asked in review' }),
       set_verdict: await call(c, 'set_verdict', { projectId: p, code: 'H1', status: 'testing', verdict: 'Measuring list load time now' }),
+      add_reference: await call(c, 'add_reference', { projectId: p, kind: 'link', url: 'https://example.com/spec', purpose: 'The CSV spec', needCodes: ['N1'] }),
     };
     for (const t of MCP_TOOLS) expect(results[t].isError, `${t}: ${textOf(results[t])}`).toBeFalsy();
 

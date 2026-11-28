@@ -9,7 +9,7 @@ import { hashSecret, newToken } from '../accounts/secrets';
 import { ApiError, type ApiDeps } from '../api/frame';
 import type { CcProjectRow, CcSessionRow, StoredEvent } from '../store/types';
 import type { CcConfig } from './config';
-import { claudeMd, linkRepo, mcpJson, settingsJson, slugFor, syncMaterials, writeIfChanged } from './files';
+import { claudeMd, linkRepo, mcpJson, settingsJson, slugFor, syncMaterials, writeIfChanged, syncReferences } from './files';
 import { backgroundAgent, claudeProcess, type Elsewhere } from './procs';
 import { findTranscript, inputPreview, pageOf, readHistory, toolSummary } from './transcript';
 
@@ -113,6 +113,11 @@ export class CcManager {
     this.deps.cfg.print(m);
   }
 
+  /** Something outside the event log changed (a reference): rewrite the folder soon. */
+  refresh(projectId: Id): void {
+    this.schedule(projectId);
+  }
+
   private schedule(projectId: Id): void {
     clearTimeout(this.timers.get(projectId));
     this.timers.set(
@@ -208,8 +213,10 @@ export class CcManager {
     const folder = this.folderPath(row);
     const view = this.deps.service.view(p.createdBy);
     const vp = view.projects[projectId] ?? p;
-    writeIfChanged(join(folder, 'CLAUDE.md'), claudeMd(view, vp));
-    writeIfChanged(join(folder, '.claude', 'settings.json'), settingsJson(row.repoPath));
+    const refs = this.deps.references ? await this.deps.references.live(projectId) : [];
+    const refRepos = syncReferences(folder, view, refs, this.deps.service.blobFiles);
+    writeIfChanged(join(folder, 'CLAUDE.md'), claudeMd(view, vp, refs));
+    writeIfChanged(join(folder, '.claude', 'settings.json'), settingsJson(row.repoPath, refRepos));
     linkRepo(folder, row.repoPath);
     syncMaterials(folder, view, projectId, this.deps.service.blobFiles);
   }
@@ -301,6 +308,8 @@ export class CcManager {
     let row = await this.binding(projectId);
     if (await this.elsewhere(projectId, row)) throw new ApiError('IN_USE_ELSEWHERE');
     row = await this.ensureToken(p, row);
+    // Reference repos at their latest before the session reads them (GitHub clones at most every 10 minutes).
+    await this.deps.references?.refreshRepos(projectId).catch(() => undefined);
     await this.syncFiles(projectId);
     const folder = this.folderPath(row);
     const s = await this.session(projectId);

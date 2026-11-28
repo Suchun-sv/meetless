@@ -25,6 +25,7 @@ import type { Route as RendererRoute } from '@renderer/app/routes';
  *   /p/:pid/artifacts[/:id]?version=&page=  产物                    A4 features/artifacts
  *   /p/:pid/stream                      动态                        A4 features/activity
  *   /p/:pid/deliveries?round=           交付                        A4 features/deliveries
+ *   /p/:pid/references[/:referenceId]   参考                        A4 features/references
  *   /p/:pid/members, /p/:pid/rounds     members, rounds             A1 features/projects
  *   /p/:pid/chat                        project agent (phone)       A3 features/chat
  *   /p/:pid/import                      paste import (new input)    A3 features/import
@@ -38,7 +39,8 @@ export type ExtraProjectView = 'confirm' | 'chat' | 'import' | 'handoff' | 'line
 export type AppRoute =
   | RendererRoute
   | { view: ExtraGlobalView }
-  | { view: ExtraProjectView; projectId: Id; needId?: Id | null };
+  | { view: ExtraProjectView; projectId: Id; needId?: Id | null }
+  | { view: 'references'; projectId: Id; focusId?: Id | null };
 
 /** The six project sections in the sidebar, in order: 看板 需求 输入 产物 动态 交付. */
 export const PROJECT_SECTIONS = ['dash', 'board', 'inputs', 'artifacts', 'stream', 'deliveries'] as const;
@@ -103,6 +105,8 @@ export function routePath(r: AppRoute): string {
     case 'chat':
     case 'import':
       return `${p}/${r.view}`;
+    case 'references':
+      return r.focusId ? `${p}/references/${enc(r.focusId)}` : `${p}/references`;
     case 'lineage':
       return r.needId ? `${p}/lineage/${enc(r.needId)}` : `${p}/lineage`;
     case 'deliveries':

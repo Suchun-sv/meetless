@@ -95,6 +95,17 @@ export const TOOL_INPUT: Record<McpToolName, ZodRawShape> = {
     status: z.enum(['testing', 'held', 'refuted', 'parked']),
     verdict: z.string().describe('What the evidence shows, in one or two sentences.'),
   },
+  add_reference: {
+    projectId: z.string(),
+    kind: z.enum(['link', 'repo', 'doc']).describe('link: a web, Notion or Overleaf URL. repo: a GitHub URL or a directory under ~/github. doc: text you pass, saved as a markdown document.'),
+    title: z.string().optional(),
+    purpose: z.string().optional().describe('One line: what it is for in this project.'),
+    url: z.string().optional().describe('For link, or repo from GitHub (https://github.com/owner/name).'),
+    path: z.string().optional().describe('For a local repo: a directory under ~/github on the server.'),
+    text: z.string().optional().describe('For doc: the content, as markdown.'),
+    fileName: z.string().optional().describe('For doc: a file name, ending in .md.'),
+    needCodes: z.array(z.string()).optional().describe('Codes of the needs it is for, such as N2.'),
+  },
 };
 
 /** Short English descriptions the agent reads when choosing a tool. No dot symbols. */
@@ -110,4 +121,6 @@ export const TOOL_DESCRIPTION: Record<McpToolName, string> = {
     "Propose a new need for a project: ext for an external need, hyp for a hypothesis. The proposal goes to the team's 「待确认」 (To confirm) list for a person to accept; it is not created directly.",
   set_verdict:
     'Set the status and verdict of a hypothesis: testing, held, refuted or parked, with what the evidence shows. Pass the link, or projectId and code.',
+  add_reference:
+    "Add a reference (参考) to a project's library: a link, a code repo (read-only) or a markdown document, with its purpose and the needs it is for. It is added directly and numbered [n]; cite it later as 见 [n].",
 };

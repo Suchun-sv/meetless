@@ -67,7 +67,10 @@ export interface ReviewMaterial {
   /** Who analysed it; `fallbackReason` is set when the server fell back to DeepSeek. */
   analyzer?: 'claude-code' | 'deepseek' | string;
   fallbackReason?: string | null;
-  committed?: { batchId: string; at: string; projectIds: string[]; created: number; merged: number; changedDue: number; undoUntil: string } | null;
+  /** The analyzer's verdict: a reference (参考) rather than needs; absent = needs. (`kind` stays the file kind.) */
+  nature?: 'need' | 'reference';
+  reference?: { kind: 'doc' | 'link' | 'repo'; title: string; purpose: string | null; source?: string; suggestedNeeds: { needId: string; reason?: string }[] } | null;
+  committed?: { batchId: string; at: string; projectIds: string[]; created: number; merged: number; changedDue: number; undoUntil: string; /** Added as a reference (参考) instead of needs. */ reference?: { referenceId: string; projectId: string } } | null;
 }
 
 /** A3's material, read as the review's shape (its item and routing types are loose on purpose). */
@@ -108,6 +111,8 @@ export interface CommitResult {
   /** Deadlines the commit made, and new needs that ended up under none (S2, v3 257dfef). */
   createdRounds?: { roundId: string; projectId: string; title: string; due: IsoDate }[];
   undatedItems?: string[];
+  /** Set when the material went in as a reference (参考) instead of needs. */
+  reference?: { referenceId: string; title: string };
 }
 
 /** Materials made from a project's own pending items (`input:` / `proposal:`): their items stay in that project. */

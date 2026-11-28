@@ -179,7 +179,7 @@ const styles = StyleSheet.create({
   wrap: { height: H, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
   month: { position: 'absolute', top: 0, bottom: 24, flexDirection: 'row' },
   monthLine: { width: StyleSheet.hairlineWidth, backgroundColor: colors.borderStrong, marginRight: 6 },
-  monthText: { fontSize: 15, marginTop: 4 },
+  monthText: { fontSize: 15, lineHeight: 19, marginTop: 2 },
   pinMonth: { position: 'absolute', left: 16, top: 0, paddingRight: 8, backgroundColor: colors.bg, zIndex: 3 },
   yearLine: { width: 1.5, backgroundColor: colors.text, marginRight: 6 },
   yearTag: { alignSelf: 'flex-start', marginTop: 3, marginRight: 6, backgroundColor: colors.text, borderRadius: 5, paddingHorizontal: 6, paddingVertical: 1 },

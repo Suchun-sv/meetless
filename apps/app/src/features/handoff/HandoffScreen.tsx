@@ -6,6 +6,7 @@ import { routePath, useApp, useProject, useProjectId } from '@/state';
 import { space } from '@/theme';
 import { HandoffBlock } from './HandoffBlock';
 import { HandoffForm } from './HandoffForm';
+import { HandoffRefs } from './HandoffRefs';
 import { LinkBox } from './LinkBox';
 import { CcHandoffBody } from '../chat/cc/CcHandoff';
 
@@ -51,6 +52,7 @@ export function HandoffScreen() {
         {need && need.projectId === projectId ? (
           <>
             <Text size="sm" color="textSecondary">{`${need.code} ${noDots(need.title)}`}</Text>
+            <HandoffRefs projectId={projectId} needId={needId} />
             <LinkBox projectId={projectId} needId={needId} />
           </>
         ) : (
@@ -82,6 +84,7 @@ export function HandoffScreen() {
               <View key={h.id} style={styles.item}>
                 <Text size="xs" color="textTertiary">{`${n.code} ${noDots(n.title)}`}</Text>
                 <HandoffBlock need={n} h={h} />
+                <HandoffRefs projectId={projectId} needId={n.id} />
               </View>
             );
           })}

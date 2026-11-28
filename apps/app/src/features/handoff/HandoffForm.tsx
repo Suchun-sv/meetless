@@ -5,6 +5,7 @@ import { Avatar, Button, Text, TextField } from '@/components/ui';
 import { displayName, newId, useApp } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { dueChoices, handoffPayload, handoffSheet, initialTo, type DueChoice } from './model/handoff';
+import { HandoffRefs } from './HandoffRefs';
 import { LinkBox } from './LinkBox';
 
 /**
@@ -53,6 +54,7 @@ export function HandoffForm({ projectId, needId, toId, onDone, onCancel }: { pro
           {noDots(need.title)}
         </Text>
       </View>
+      <HandoffRefs projectId={projectId} needId={needId} />
       <Text size="md" weight="semibold" tight>
         {t('ho.title')}
       </Text>

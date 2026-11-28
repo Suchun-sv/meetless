@@ -369,8 +369,12 @@ export class SyncService {
     for (const a of Object.values(v.artifacts)) {
       if (a.versions.some((ver) => ver.blobHash === hash || (ver.derived?.pageHashes.includes(hash) ?? false))) return true;
     }
+    if (this.extraBlobAccess && (await this.extraBlobAccess(userId, hash))) return true;
     return this.blobMeta.uploadedBy(hash, userId);
   }
+
+  /** More files a user may read, kept outside the event log (a project's document references). */
+  extraBlobAccess: ((userId: Id, hash: string) => Promise<boolean>) | null = null;
 
   /** Stores bytes produced by a server worker (derived previews). */
   async putDerivedBlob(actorId: Id, bytes: Uint8Array, mediaType: string): Promise<string> {

@@ -85,6 +85,8 @@ export interface CommitResult {
   createdRounds?: { roundId: string; projectId: string; title: string; due: string }[];
   /** Items whose new need ended up under no deadline (newer servers). */
   undatedItems?: string[];
+  /** Added as one of the project's references (A2's 加为 X 的参考, inbox.addReference) instead of needs. */
+  reference?: { referenceId: string; title: string };
 }
 
 export type AddSource = 'paste' | 'file' | 'camera' | 'album' | 'drop' | 'share';
@@ -217,3 +219,13 @@ export async function rerouteMaterial(
   }
   return getMaterial(api, materialId);
 }
+
+/**
+ * Add a material as one of the project's references (参考) instead of splitting it into needs: S2's
+ * route (S2, 2026-11-29): the material becomes committed with committed.reference; inbox.undo takes it back.
+ */
+/** 「还是当需求拆」 when a reference has no items: re-analyse forcing nature 'need'. */
+export const retryAsNeeds = (api: ApiFn, materialId: string) => call<{ rev: number }>(api, 'inbox.retry', { materialId, as: 'need' });
+
+export const addAsReference = (api: ApiFn, materialId: string, body: { projectId: string; needIds: string[]; purpose?: string; title?: string }) =>
+  call<{ referenceId: string; projectId: string }>(api, 'inbox.addReference', { materialId, ...body });

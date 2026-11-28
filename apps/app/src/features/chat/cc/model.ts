@@ -98,6 +98,21 @@ const MODE = new Map<Id, ChatMode>();
 export const getMode = (projectId: Id): ChatMode => MODE.get(projectId) ?? 'cc';
 export const setMode = (projectId: Id, m: ChatMode) => void MODE.set(projectId, m);
 
+/**
+ * A draft another page hands the project's chat (A4's 参考 「在 Claude Code 里只读打开」): set by the
+ * chat route from `?draft=`, taken once by whichever composer shows (Claude Code, else the Agent).
+ */
+const DRAFT = new Map<Id, string>();
+export const setChatDraft = (projectId: Id, text: string) => void DRAFT.set(projectId, text);
+export const takeChatDraft = (projectId: Id): string | undefined => {
+  const v = DRAFT.get(projectId);
+  DRAFT.delete(projectId);
+  return v;
+};
+/** The project's chat in Claude Code mode with `draft` in the input (not sent): `/p/:pid/chat?mode=cc&draft=…`. */
+export const ccChatHref = (projectId: Id, draft?: string): string =>
+  `/p/${encodeURIComponent(projectId)}/chat?mode=cc${draft ? `&draft=${encodeURIComponent(draft)}` : ''}`;
+
 /** Projects whose owner confirmed 「为这个项目开启 Claude Code」 this session (the session itself starts with the first message). */
 const OPENED = new Set<Id>();
 export const isOpened = (projectId: Id) => OPENED.has(projectId);

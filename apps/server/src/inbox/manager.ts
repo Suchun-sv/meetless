@@ -13,7 +13,7 @@ import {
   type Scene,
   type State,
 } from '@meetless/core';
-import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxRemoveMode, InboxSettings, InboxSource, InboxTrashCard, InboxUndoPreview } from '@meetless/api';
+import type { InboxAddReq, InboxAnalyzer, InboxCard, InboxCommitReq, InboxCommitRes, InboxItem, InboxMaterial, InboxRemoveMode, InboxSettings, InboxSource, InboxTrashCard, InboxUndoPreview, ReferenceAddReq } from '@meetless/api';
 import { existsSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { hashSecret, newToken } from '../accounts/secrets';
@@ -59,7 +59,19 @@ interface Doc {
   batch: Batch | null;
   /** In 最近删除 since `at`; purged after `TRASH_MS`. */
   deleted?: { at: string; mode: InboxTrashCard['mode'] } | null;
+  /** 「还是当需求拆」: analysed as needs only, never called a reference. */
+  asNeed?: boolean;
 }
+
+/** The whole text is one URL (a link or repo to keep, not work to do). */
+const singleUrl = (t: string | null | undefined): string | null => {
+  const s = (t ?? '').trim();
+  return /^https?:\/\/\S+$/.test(s) ? s : null;
+};
+const GITHUB_REPO = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(?:\.git)?\/?$/;
+const REFERENCE_PROMPT = `You decide whether a piece of material dropped into a requirements inbox is mainly reference material to consult (a paper, documentation, a spec or background notes, a link, a code repo) or work to do (requirements, tasks, requests, deadlines).
+Answer JSON: {"nature":"need"|"reference","title":"<short title>","purpose":"<what it is for in the project, Simplified Chinese, at most 30 characters>","needs":[{"code":"<need code from the list>","reason":"<short Chinese reason>"}]}
+needs: at most 5 existing needs of the project it helps with, only codes from the list. For "need", title, purpose and needs may be empty. No dot symbols.`;
 
 const POLL_MS = 20_000;
 const UNDO_MS = 7 * 24 * 3600_000;
@@ -300,7 +312,10 @@ export class InboxManager {
         conflicts: m.items.filter((i) => i.conflict).length,
       },
       projectIds: projects,
-      ...(m.committed ? { committed: { projectIds: m.committed.projectIds, count: m.committed.created + m.committed.merged + m.committed.changedDue + (m.committed.revised ?? 0) } } : {}),
+      ...(m.committed
+        ? { committed: { projectIds: m.committed.projectIds, count: m.committed.created + m.committed.merged + m.committed.changedDue + (m.committed.revised ?? 0), ...(m.committed.reference ? { reference: m.committed.reference } : {}) } }
+        : {}),
+      ...(m.nature === 'reference' ? { nature: 'reference' as const } : {}),
       ...(m.error ? { error: m.error } : {}),
       ...(m.routing?.candidates.length ? { suggestions: m.routing.candidates.slice(0, 3).map((c) => ({ projectId: c.projectId, reason: c.reason })) } : {}),
     };
@@ -547,6 +562,22 @@ export class InboxManager {
       await sleep(STEP_MS);
     }
     if (!items.length) {
+      // Nothing to do in it: it may still be something to keep (a bare link, a paper).
+      if (!doc.asNeed && (singleUrl(text) || ai?.enabled)) {
+        const view = this.deps.service.view(userId);
+        const pseudo: InboxItem = { id: 'x0', type: 'need', text: m.title, due: null, quote: null, page: null, projectId: null };
+        const routed = await routeItems(ai, view, userId, { title: m.title, summary: m.summary, due: null }, [pseudo]);
+        m.routing = routed.routing;
+        await this.classifyByModel(userId, doc, text);
+        if (m.nature === 'reference') {
+          m.stage = 'done';
+          m.status = 'ready';
+          m.progress = null;
+          await this.save(userId, doc);
+          return;
+        }
+        m.routing = null;
+      }
       m.status = 'empty';
       m.stage = 'done';
       m.progress = null;
@@ -562,10 +593,118 @@ export class InboxManager {
     await this.save(userId, doc);
     await sleep(STEP_MS);
     m.items = this.markRounds(m, routed.items);
+    await this.classifyByModel(userId, doc, text);
     m.stage = 'done';
     m.status = 'ready';
     m.progress = null;
     await this.save(userId, doc);
+  }
+
+  /** DeepSeek's call on need vs reference (the rules: a bare URL is a reference). */
+  private async classifyByModel(userId: Id, doc: Doc, text: string): Promise<void> {
+    const ai = this.deps.ai;
+    if (doc.asNeed) return this.classify(userId, doc, text, { nature: 'need' });
+    if (!ai?.enabled) return this.classify(userId, doc, text, { nature: singleUrl(text) ? 'reference' : 'need' });
+    const view = this.deps.service.view(userId);
+    const pid = doc.material.routing?.candidates[0]?.projectId;
+    const needs = pid
+      ? Object.values(view.needs)
+          .filter((n) => n.projectId === pid)
+          .slice(-30)
+          .map((n) => `${n.code} ${n.title}`)
+          .join('\n')
+      : '';
+    const out = await ai.json(userId, 'reference', REFERENCE_PROMPT, `Project: ${pid ? (view.projects[pid]?.name ?? '') : '-'}\nNeeds:\n${needs || '-'}\n\nMaterial "${doc.material.title}":\n${text.slice(0, 3000)}`, 400).catch(() => null);
+    let j: Record<string, unknown> = {};
+    try {
+      j = out ? (JSON.parse(out) as Record<string, unknown>) : {};
+    } catch {
+      j = {};
+    }
+    const nature = singleUrl(text) && !doc.material.items.length ? 'reference' : j.nature;
+    this.classify(userId, doc, text, { nature, reference: { title: j.title, purpose: j.purpose, needs: j.needs } });
+  }
+
+  /** Sets `nature` and, for a reference, what it would be added as (suggested needs of routing.candidates[0]). */
+  private classify(userId: Id, doc: Doc, text: string, said: { nature?: unknown; reference?: unknown }): void {
+    const m = doc.material;
+    delete m.nature;
+    delete m.reference;
+    const url = singleUrl(text);
+    const isRef = !doc.asNeed && (said.nature === 'reference' || (url !== null && !m.items.length));
+    if (!isRef) {
+      if (said.nature === 'need') m.nature = 'need';
+      return;
+    }
+    const r = (said.reference && typeof said.reference === 'object' ? said.reference : {}) as Record<string, unknown>;
+    const s = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    const pid = m.routing?.candidates[0]?.projectId ?? null;
+    const view = this.deps.service.view(userId);
+    const suggestedNeeds = (Array.isArray(r.needs) ? (r.needs as unknown[]) : []).flatMap((x) => {
+      const code = s(typeof x === 'object' && x ? (x as Record<string, unknown>).code : x);
+      const n = code && pid ? Object.values(view.needs).find((y) => y.projectId === pid && y.code === code) : undefined;
+      const reason = typeof x === 'object' && x ? s((x as Record<string, unknown>).reason) : null;
+      return n ? [{ needId: n.id, ...(reason ? { reason: clip(reason, 60) } : {}) }] : [];
+    });
+    m.nature = 'reference';
+    m.reference = {
+      kind: url ? (GITHUB_REPO.test(url) ? 'repo' : 'link') : 'doc',
+      title: clip(s(r.title) ?? (url ?? m.title), 120),
+      purpose: s(r.purpose) ? clip(s(r.purpose)!.replace(/[·•]/g, ''), 60) : null,
+      ...(url ? { source: url } : doc.given.fileName ? { source: doc.given.fileName } : {}),
+      suggestedNeeds: suggestedNeeds.filter((x, i, a) => a.findIndex((y) => y.needId === x.needId) === i).slice(0, 5),
+    };
+  }
+
+  /** 「加为 X 项目的参考」: a file stays the file, a bare URL becomes a link (or a GitHub repo), other text a markdown document. */
+  async addReference(userId: Id, id: string, req: { projectId?: unknown; needIds?: unknown; purpose?: unknown; title?: unknown }): Promise<{ referenceId: string; projectId: Id }> {
+    const refs = this.deps.references;
+    if (!refs) throw new ApiError('NOT_AVAILABLE');
+    if (id.startsWith('input:') || id.startsWith('proposal:')) throw new ApiError('BAD_REQUEST', { field: 'materialId' });
+    const { doc, createdAt } = await this.load(userId, id);
+    const m = doc.material;
+    if (m.status !== 'ready' && m.status !== 'empty') throw new ApiError('BAD_REQUEST', { field: 'status' });
+    if (typeof req.projectId !== 'string' || !this.deps.service.readable(userId).has(req.projectId)) throw new ApiError('NOT_A_MEMBER');
+    const pid = req.projectId;
+    if (req.title !== undefined && typeof req.title !== 'string') throw new ApiError('BAD_REQUEST', { field: 'title' });
+    if (req.purpose !== undefined && req.purpose !== null && typeof req.purpose !== 'string') throw new ApiError('BAD_REQUEST', { field: 'purpose' });
+    const text = doc.text ?? doc.given.text ?? '';
+    const url = singleUrl(text);
+    const title = (typeof req.title === 'string' && req.title.trim()) || m.reference?.title || m.title;
+    const purpose = req.purpose !== undefined ? (req.purpose as string | null) : (m.reference?.purpose ?? null);
+    const g = doc.given;
+    const fileOk = g.blobHash && (/\.(md|markdown|txt|pdf|docx)$/i.test(g.fileName ?? '') || ['application/pdf', 'text/markdown', 'text/plain'].includes(g.mediaType ?? '') || (g.mediaType ?? '').includes('wordprocessingml'));
+    let add: ReferenceAddReq;
+    if (url) add = GITHUB_REPO.test(url) ? { kind: 'repo', url } : { kind: 'link', url };
+    else if (fileOk) add = { kind: 'doc', blobHash: g.blobHash!, fileName: g.fileName ?? `${clip(m.title, 40)}.${m.kind === 'pdf' || m.kind === 'docx' ? m.kind : 'txt'}`, mediaType: g.mediaType ?? 'application/octet-stream' };
+    else {
+      // Pasted text, mail, chat, a photo's OCR text: kept as a markdown document.
+      if (!text.trim()) throw new ApiError('BAD_REQUEST', { field: 'text' });
+      const bytes = new TextEncoder().encode(text);
+      const hash = sha(bytes);
+      await this.deps.service.putBlob(userId, hash, bytes, 'text/markdown');
+      add = { kind: 'doc', blobHash: hash, fileName: `${clip(title, 40).replace(/[\\/:*?"<>|]/g, '-')}.md`, mediaType: 'text/markdown' };
+    }
+    add.title = title;
+    if (purpose) add.purpose = purpose;
+    if (req.needIds !== undefined) add.needIds = req.needIds as string[];
+    const ref = await refs.add(userId, pid, add, 'inbox');
+    const at = this.now();
+    const summary: InboxCommitRes = {
+      batchId: `batch-${randomUUID()}`,
+      projectIds: [pid],
+      created: 0,
+      merged: 0,
+      changedDue: 0,
+      revised: 0,
+      undoUntil: new Date(this.deps.cfg.now().getTime() + UNDO_MS).toISOString(),
+      reference: { referenceId: ref.id, projectId: pid },
+    };
+    doc.batch = { summary, at, plan: [], seq: this.deps.service.head };
+    m.status = 'committed';
+    m.committed = { ...summary, at };
+    await this.save(userId, doc, createdAt);
+    return { referenceId: ref.id, projectId: pid };
   }
 
   /**
@@ -724,6 +863,22 @@ export class InboxManager {
       answers.push({ id, projectId: r.projectId, duplicateOf: r.duplicateOf, revises: r.revises, dueConflict: r.dueConflict });
     }
     m.summary = str(j.summary) ? clip(str(j.summary)!, 120) : null;
+    if (!items.length && j.nature === 'reference' && !doc.asNeed) {
+      // Something to keep, not to do: routed by its candidates alone.
+      const readable = this.deps.service.readable(userId);
+      const cands = (Array.isArray(j.candidates) ? (j.candidates as Record<string, unknown>[]) : [])
+        .filter((c) => typeof c.projectId === 'string' && readable.has(c.projectId))
+        .slice(0, 3)
+        .map((c) => ({ projectId: c.projectId as Id, reason: str(c.reason) ?? '' }));
+      m.routing = { candidates: cands };
+      this.classify(userId, doc, text, { nature: j.nature, reference: j.reference });
+      m.stage = 'done';
+      m.status = 'ready';
+      m.progress = null;
+      delete m.stageText;
+      await this.save(userId, doc);
+      return true;
+    }
     if (!items.length) {
       m.status = 'empty';
       m.stage = 'done';
@@ -747,6 +902,7 @@ export class InboxManager {
     m.stage = 'checking';
     await this.save(userId, doc);
     m.items = this.markRounds(m, routed.items);
+    this.classify(userId, doc, text, { nature: j.nature, reference: j.reference });
     m.stage = 'done';
     m.status = 'ready';
     m.progress = null;
@@ -807,8 +963,11 @@ export class InboxManager {
     return { rev };
   }
 
-  async retry(userId: Id, id: string): Promise<{ rev: number }> {
+  async retry(userId: Id, id: string, as?: 'need'): Promise<{ rev: number }> {
     const { doc, createdAt } = await this.load(userId, id);
+    if (as === 'need') doc.asNeed = true;
+    delete doc.material.nature;
+    delete doc.material.reference;
     const m = doc.material;
     if (m.status === 'committed' || m.status === 'analyzing') throw new ApiError('BAD_REQUEST');
     Object.assign(m, { status: 'analyzing', stage: 'reading', progress: null, summary: null, items: [], routing: null, steps: [] });
@@ -1430,7 +1589,10 @@ export class InboxManager {
       });
     }
     const blocked = this.undoBlocked(userId, id, b);
+    const ref = b.summary.reference;
+    const refTitle = ref ? await this.deps.references?.get(userId, ref.projectId, ref.referenceId).then((r) => r.title).catch(() => null) : null;
     return {
+      ...(ref && refTitle ? { reference: { referenceId: ref.referenceId, title: refTitle } } : {}),
       allowed: blocked === null,
       ...(blocked ? { reason: blocked } : {}),
       undoUntil: b.summary.undoUntil,
@@ -1449,6 +1611,9 @@ export class InboxManager {
     const blocked = this.undoBlocked(userId, id, doc.batch);
     if (blocked === 'undoUntil') throw new ApiError('BAD_REQUEST', { field: 'undoUntil' });
     if (blocked === 'addedBy') throw new ApiError('NOT_AUTHORISED', { field: 'addedBy' });
+    const ref = doc.batch.summary.reference;
+    // Added as a reference: it goes to the project's 最近删除 (already removed there: nothing to do).
+    if (ref) await this.deps.references?.remove(userId, ref.projectId, ref.referenceId).catch(() => undefined);
     await this.revert(userId, doc.batch.plan);
     doc.batch = null;
     m.status = 'ready';

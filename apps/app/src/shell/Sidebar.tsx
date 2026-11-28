@@ -87,6 +87,7 @@ export function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
                   />
                 ))}
                 <View style={styles.links}>
+                  <Link label={t('nav.references')} onPress={() => go(routeToHref({ view: 'references', projectId: p.id }))} />
                   <Link label={t('nav.members')} onPress={() => go(routeToHref({ view: 'members', projectId: p.id }))} />
                   <Link label={t('nav.rounds')} onPress={() => go(routeToHref({ view: 'rounds', projectId: p.id }))} />
                   <Link label={t('pj.setup')} onPress={() => setSettingsFor(p.id)} testID="nav-project-settings" />

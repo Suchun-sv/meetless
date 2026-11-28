@@ -70,7 +70,7 @@ export function PendingRow({ c, edit, selected, onPress, onLongPress, onMore, on
             {sourceShort(t, c)}
           </Text>
           <Text size="sm" weight="medium" numberOfLines={1} style={styles.fixed}>
-            {t('inb.items', { n: c.counts.items })}
+            {(c as InboxCard & { nature?: string }).nature === 'reference' ? t('v4.refNature') : t('inb.items', { n: c.counts.items })}
           </Text>
           {first && (
             <>
@@ -127,16 +127,19 @@ export function DoneRow({ c, edit, selected, onPress, onLongPress, onMore }: Row
   const name = (id: string) => noDots(live.projects[id]?.name ?? '');
   let status: React.ReactNode;
   switch (c.status) {
-    case 'committed':
+    case 'committed': {
+      // Added as a reference (S2's committed.reference), not as needs: 「✓ X 的参考」.
+      const ref = (c.committed as { reference?: { projectId?: string } } | null | undefined)?.reference;
       status = (
         <>
           <Icon name="check" size={15} color={colors.success} />
           <Text size="sm" color="success" numberOfLines={1} style={styles.result}>
-            {pids.length > 1 ? `${name(pids[0] ?? '')} ${t('v4.andN', { n: pids.length })}` : name(pids[0] ?? '')}
+            {ref ? t('v4.refOf', { p: name(ref.projectId ?? pids[0] ?? '') }) : pids.length > 1 ? `${name(pids[0] ?? '')} ${t('v4.andN', { n: pids.length })}` : name(pids[0] ?? '')}
           </Text>
         </>
       );
       break;
+    }
     case 'analyzing':
       status = (
         <>

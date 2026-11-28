@@ -9,6 +9,7 @@ export const MCP_TOOLS = [
   'record_work',
   'propose_need',
   'set_verdict',
+  'add_reference',
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOLS)[number];
@@ -17,6 +18,7 @@ export const MCP_WRITE_TOOLS: ReadonlySet<McpToolName> = new Set<McpToolName>([
   'record_work',
   'propose_need',
   'set_verdict',
+  'add_reference',
 ]);
 
 export const MCP_TOOL_ROUTE: { [K in McpToolName]: ApiName } = {
@@ -27,6 +29,7 @@ export const MCP_TOOL_ROUTE: { [K in McpToolName]: ApiName } = {
   record_work: 'work.record',
   propose_need: 'needs.propose',
   set_verdict: 'needs.verdict',
+  add_reference: 'references.agentAdd',
 } as const;
 
 export type NeedRef = { link: string } | { projectId: Id; code: string };
@@ -42,6 +45,7 @@ export interface McpToolSpec {
     in: NeedRef & { status: 'testing' | 'held' | 'refuted' | 'parked'; verdict: string };
     out: ApiResponse<'needs.verdict'>;
   };
+  add_reference: { in: ApiRequest<'references.agentAdd'>; out: ApiResponse<'references.agentAdd'> };
 }
 
 /**

@@ -1,14 +1,17 @@
 import { createElement } from 'react';
 import { Platform, Pressable, StyleSheet, View } from 'react-native';
-import { TextField, Text } from '@/components/ui';
+import { Text } from '@/components/ui';
+import { useApp } from '@/state';
+import { NativeDate } from '../../needs/ui/NativeDate';
 import { colors, fontFor, fontSize, radius, space } from '@/theme';
 
 /*
- * Form pieces for the setup pages: a date field (the browser's own date input on the web, a
- * YYYY-MM-DD text field on iOS) and a wrap of choice chips standing in for a select.
+ * Form pieces for the setup pages: a date field (the browser's own date input on the web, the
+ * system date picker on iOS) and a wrap of choice chips standing in for a select.
  */
 
 export function DateField({ value, onChange, label, testID }: { value: string; onChange: (v: string) => void; label: string; testID?: string }) {
+  const { today, locale } = useApp();
   if (Platform.OS === 'web') {
     return createElement('input', {
       type: 'date',
@@ -29,11 +32,16 @@ export function DateField({ value, onChange, label, testID }: { value: string; o
       },
     });
   }
-  return (
-    <View style={{ minWidth: 140 }}>
-      <TextField value={value} onChangeText={onChange} placeholder="YYYY-MM-DD" accessibilityLabel={label} keyboardType="numbers-and-punctuation" maxLength={10} testID={testID} />
-    </View>
-  );
+  // iOS: the system picker; an optional date left empty (a DDL's start) shows its label until tapped.
+  if (!value)
+    return (
+      <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={() => onChange(today)} style={styles.dateEmpty} testID={testID}>
+        <Text size="sm" color="textTertiary" tight>
+          {label}
+        </Text>
+      </Pressable>
+    );
+  return <NativeDate value={value} onChange={onChange} locale={locale} testID={testID} />;
 }
 
 /** One choice from a few, as chips (stands in for a select). `value` '' is the first option when given. */
@@ -64,6 +72,7 @@ export function H2({ children }: { children: string }) {
 }
 
 const styles = StyleSheet.create({
+  dateEmpty: { minHeight: 36, paddingHorizontal: space[3], borderRadius: radius.md, borderWidth: 1, borderStyle: 'dashed', borderColor: colors.borderStrong, justifyContent: 'center' },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: space[2] },
   chip: { borderWidth: 1, borderColor: colors.border, borderRadius: radius.md, paddingHorizontal: space[3], minHeight: 32, justifyContent: 'center', backgroundColor: colors.bg },
   on: { borderColor: colors.text, backgroundColor: colors.selected },

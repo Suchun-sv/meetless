@@ -4,6 +4,7 @@ import { dirname, join, relative } from 'node:path';
 import { currentDeadline, type Artifact, type Id, type Input, type Project, type Round, type State } from '@meetless/core';
 import { MCP_TOOLS } from '@meetless/api';
 import type { BlobFiles } from '../blobs';
+import { needCodes, whereOf, type LiveReference } from '../references/context';
 
 /**
  * What a project's folder holds for its Claude Code session (all regenerated from the state, so
@@ -45,7 +46,7 @@ const roundsOf = (s: State, projectId: Id): Round[] =>
 const STATUS: Record<Round['status'], string> = { planned: '未开始', current: '进行中', delivered: '已交付' };
 
 /** CLAUDE.md: the project as the owner sees it, the rules, and where live status comes from. */
-export function claudeMd(s: State, p: Project): string {
+export function claudeMd(s: State, p: Project, refs: LiveReference[] = []): string {
   const rounds = roundsOf(s, p.id);
   const current = currentDeadline(s, p.id);
   const members = p.memberIds.map((id) => s.users[id]?.displayName ?? id);
@@ -70,6 +71,7 @@ export function claudeMd(s: State, p: Project): string {
     '## 规则',
     '- 默认用中文回答。',
     '- `repo/` 是只读的代码仓库：可以读，不要修改其中任何文件。',
+    '- `references/` 是项目的参考资料（文档原件和文字、链接、只读仓库）：可以读，不要修改。',
     '- 运行 shell 命令或访问网络之前先说明要做什么；这些操作需要项目负责人批准。',
     '- 不要修改 `.claude/`、`.mcp.json`、`.meetless/`。',
     '',
@@ -79,6 +81,15 @@ export function claudeMd(s: State, p: Project): string {
     '- 需求、交接、待确认等实时状态，调用 meetless MCP 工具（list_needs、get_need_context、search、read_artifact 等），不要只看 materials。',
     '',
   );
+  if (refs.length) {
+    lines.push('## 参考', '- 目录在 `references/INDEX.md`。提到参考时用它的编号，例如「见 [2]」。');
+    for (const { ref } of refs) {
+      const codes = needCodes(s, ref);
+      const at = ref.kind === 'repo' ? `references/${refName(ref)}/（只读仓库）` : ref.kind === 'doc' ? `references/docs/${docBase(ref)}` : whereOf(ref);
+      lines.push(`- [${ref.seq}] ${ref.title}（${ref.kind === 'doc' ? '文档' : ref.kind === 'link' ? '链接' : '仓库'}）${ref.purpose ? `：${ref.purpose}` : ''}；${at}${codes.length ? `；关联 ${codes.join('、')}` : ''}`);
+    }
+    lines.push('');
+  }
   return lines.join('\n');
 }
 
@@ -87,11 +98,16 @@ export function claudeMd(s: State, p: Project): string {
  * allowed; the repo and the session's own files are never edited; everything else (Bash, the
  * web, files outside the folder) asks, which `--permission-prompt-tool` turns into an approval.
  */
-export function settingsJson(repoPath: string | null): string {
+export function settingsJson(repoPath: string | null, refRepos: string[] = []): string {
   // Claude Code matches file paths on Read and Edit rules only; Edit covers Write and NotebookEdit.
   // Every meetless tool by name: the server-wide `mcp__meetless` rule did not stop them asking.
   const allow = ['Read(./**)', 'Edit(./**)', 'mcp__meetless', ...MCP_TOOLS.map((t) => `mcp__meetless__${t}`)];
-  const deny = ['Edit(./repo/**)', 'Edit(./.claude/**)', 'Edit(./.mcp.json)', 'Edit(./.meetless/**)'];
+  const deny = ['Edit(./repo/**)', 'Edit(./references/**)', 'Edit(./.claude/**)', 'Edit(./.mcp.json)', 'Edit(./.meetless/**)'];
+  for (const p of refRepos) {
+    // A reference repo: read through its link or its real path, never edited.
+    allow.push(`Read(/${p}/**)`);
+    deny.push(`Edit(/${p}/**)`);
+  }
   if (repoPath) {
     // The link's target too, however the tools resolve it.
     allow.push(`Read(/${repoPath}/**)`);
@@ -123,6 +139,84 @@ export function linkRepo(folder: string, repoPath: string | null): 'symlink' | '
   if (!ok) return 'none';
   if (current !== repoPath) symlinkSync(repoPath!, link);
   return 'symlink';
+}
+
+/** A reference repo's link name under references/ (never one of the folder's own names). */
+export const refName = (r: { repo?: { name: string } }) => (['docs', 'INDEX.md', 'links.md'].includes(r.repo!.name) ? `repo-${r.repo!.name}` : r.repo!.name);
+const docBase = (r: { id: string; title: string; doc?: { fileName: string } }) => {
+  const ext = r.doc?.fileName.match(/\.([a-z0-9]{1,5})$/i)?.[1]?.toLowerCase() ?? 'bin';
+  return `${safe(r.title)}-${short(r.id)}.${ext}`;
+};
+
+/**
+ * references/: document originals with their text, links.md, a read-only link per repo, and INDEX.md.
+ * What is no longer a reference goes. Returns the real paths of the linked repos (for the settings).
+ */
+export function syncReferences(folder: string, s: State, refs: LiveReference[], blobs: BlobFiles): string[] {
+  const root = join(folder, 'references');
+  mkdirSync(root, { recursive: true });
+  const want = new Set<string>();
+  const repos: string[] = [];
+  const index: string[] = ['# 参考目录', '', '这些是项目的参考资料，只读。'];
+  const links: string[] = [];
+  for (const { ref, text } of refs) {
+    const codes = needCodes(s, ref);
+    const tail = `${ref.purpose ? `：${ref.purpose}` : ''}${codes.length ? `（关联 ${codes.join('、')}）` : ''}`;
+    if (ref.kind === 'doc' && ref.doc) {
+      const base = docBase(ref);
+      const src = blobs.path(ref.doc.blobHash);
+      try {
+        const st = statSync(src);
+        const dest = join(root, 'docs', base);
+        if (st.size <= MAX_COPY) {
+          want.add(`docs/${base}`);
+          if (!existsSync(dest) || statSync(dest).size !== st.size) {
+            mkdirSync(dirname(dest), { recursive: true });
+            copyFileSync(src, dest);
+          }
+        }
+      } catch {
+        // not held here
+      }
+      if (text && !/\.(md|txt)$/i.test(base)) {
+        want.add(`docs/${base}.txt`);
+        writeIfChanged(join(root, 'docs', `${base}.txt`), `${text}\n`);
+      }
+      index.push(`- [${ref.seq}] 文档 ${ref.title}${tail}：references/docs/${base}${text && !/\.(md|txt)$/i.test(base) ? `（文字版 references/docs/${base}.txt）` : ''}`);
+    } else if (ref.kind === 'link' && ref.link) {
+      links.push(`- [${ref.seq}] [${ref.title}](${ref.link.url})${tail}`);
+      index.push(`- [${ref.seq}] 链接 ${ref.title}${tail}：${ref.link.url}（见 references/links.md）`);
+    } else if (ref.kind === 'repo' && ref.repo) {
+      const name = refName(ref);
+      if (ref.repo.state === 'ready' && existsSync(ref.repo.path)) {
+        want.add(name);
+        repos.push(ref.repo.path);
+        const link = join(root, name);
+        let cur: string | null = null;
+        try {
+          cur = lstatSync(link).isSymbolicLink() ? readlinkSync(link) : '';
+        } catch {
+          cur = null;
+        }
+        if (cur !== null && cur !== ref.repo.path) rmSync(link, { recursive: cur === '', force: true });
+        if (cur !== ref.repo.path) symlinkSync(ref.repo.path, link);
+        index.push(`- [${ref.seq}] 仓库 ${ref.title}${tail}：references/${name}/（只读${ref.repo.branch ? `，${ref.repo.branch}` : ''}${ref.repo.commit ? `@${ref.repo.commit.sha}` : ''}）`);
+      } else index.push(`- [${ref.seq}] 仓库 ${ref.title}${tail}：${ref.repo.state === 'cloning' ? '正在克隆' : '克隆失败'}`);
+    }
+  }
+  if (links.length) {
+    want.add('links.md');
+    writeIfChanged(join(root, 'links.md'), `# 参考链接\n\n${links.join('\n')}\n`);
+  }
+  want.add('INDEX.md');
+  writeIfChanged(join(root, 'INDEX.md'), `${index.join('\n')}${refs.length ? '' : '\n\n暂时没有参考资料。'}\n`);
+  // Stale entries: files under docs/, old links (never following a repo link into its target).
+  for (const d of readdirSync(root, { withFileTypes: true })) {
+    if (d.name === 'docs' && d.isDirectory()) {
+      for (const f of readdirSync(join(root, 'docs'))) if (!want.has(`docs/${f}`)) rmSync(join(root, 'docs', f), { force: true });
+    } else if (!want.has(d.name)) rmSync(join(root, d.name), { recursive: !d.isSymbolicLink(), force: true });
+  }
+  return repos;
 }
 
 const safe = (s: string) =>

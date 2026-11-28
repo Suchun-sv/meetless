@@ -49,11 +49,23 @@ export function TrackScroll({ width, scrollTo, onWidth, children }: { width: num
   );
 }
 
+/**
+ * Where an axis label goes: centred on `x` with room to spare (iOS text runs wider than the
+ * estimate), pinned to the track's edge and aligned to it near either end, so it is never cut.
+ */
+function edgeBox(x: number, text: string, width: number): { left: number; width: number; align: 'left' | 'center' | 'right' } {
+  const w = labelBox(x, text, width).width + 16;
+  const left = x - w / 2;
+  if (left < 0) return { left: 0, width: w, align: 'left' };
+  if (left + w > width) return { left: width - w, width: w, align: 'right' };
+  return { left, width: w, align: 'center' };
+}
+
 function Label({ l, width, strong }: { l: AxisLabel; width: number; strong?: boolean }) {
-  const box = labelBox(l.x, l.text, width);
+  const box = edgeBox(l.x, l.text, width);
   return (
-    <View style={[styles.lbl, { left: box.left - 4, width: box.width + 8 }, strong && styles.today]}>
-      <Text size="xs" tight numberOfLines={1} align="center" weight={strong ? 'semibold' : 'regular'} color={strong ? 'text' : 'textTertiary'}>
+    <View style={[styles.lbl, { left: box.left, width: box.width }, strong && styles.today]}>
+      <Text size="xs" tight numberOfLines={1} align={box.align} weight={strong ? 'semibold' : 'regular'} color={strong ? 'text' : 'textTertiary'}>
         {l.text}
       </Text>
     </View>
@@ -83,10 +95,10 @@ export function Axis<T>({ l }: { l: TimelineLayout<T> }) {
 }
 
 function MonthLabel({ l, width }: { l: AxisLabel; width: number }) {
-  const box = labelBox(l.x, l.text, width);
+  const box = edgeBox(l.x, l.text, width);
   return (
-    <View style={[styles.lbl, { left: box.left - 4, width: box.width + 8 }]}>
-      <Text size="xs" tight numberOfLines={1} align="center" weight="medium" color="textSecondary">
+    <View style={[styles.lbl, { left: box.left, width: box.width }]}>
+      <Text size="xs" tight numberOfLines={1} align={box.align} weight="medium" color="textSecondary">
         {l.text}
       </Text>
     </View>

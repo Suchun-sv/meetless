@@ -36,7 +36,7 @@ function FilePick({ label, kind, file, onFile }: { label: string; kind: Artifact
   );
 }
 
-function NeedTicks({ needs, selected, onToggle }: { needs: { id: Id; code: string; title: string }[]; selected: Id[]; onToggle: (id: Id) => void }) {
+export function NeedTicks({ needs, selected, onToggle }: { needs: { id: Id; code: string; title: string }[]; selected: Id[]; onToggle: (id: Id) => void }) {
   return (
     <View style={{ gap: space[1] }}>
       {needs.map((n) => {

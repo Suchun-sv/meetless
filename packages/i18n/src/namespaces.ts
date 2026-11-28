@@ -47,6 +47,7 @@ export const NAMESPACE_OWNERS: Readonly<Record<string, Owner>> = {
   // Expo A4 (search, settings)
   search: 'base',
   set: 'base',
+  ref: 'base',
   // S (server) — new; only if the server needs user-visible text
   srv: 'S',
   // U1 (shell and dashboards)

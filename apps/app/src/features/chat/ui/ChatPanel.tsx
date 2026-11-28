@@ -7,7 +7,7 @@ import { colors, fontFor, fontSize, hasCjk, radius, space, tones, useLayout } fr
 import { chipLabel } from '../model/chat';
 import { replyBlocks } from '../model/reply';
 import { CcDock, ModeRow } from '../cc/CcDock';
-import { getMode, setMode, type ChatMode } from '../cc/model';
+import { getMode, setMode, takeChatDraft, type ChatMode } from '../cc/model';
 import { useCcAvailable } from '../cc/useCcAvailable';
 import { useCcSession } from '../cc/useCcSession';
 import { useComposer } from './composer';
@@ -30,9 +30,17 @@ export function ChatPanel({ scope, onDash, full, onExpand }: { scope: 'home' | I
 
   const [mode, setModeState] = useState<ChatMode>(() => (scope === 'home' ? 'ds' : getMode(scope)));
   // Claude Code only when the server has it (no mock in production); otherwise DeepSeek, as before.
-  const ccOn = useCcAvailable(scope) === true;
+  const ccAvail = useCcAvailable(scope);
+  const ccOn = ccAvail === true;
   const cc = scope !== 'home' && mode === 'cc' && ccOn;
   const ccs = useCcSession(scope, cc);
+  // A handed-over draft when the Claude Code input won't show (no Claude Code, or DeepSeek chosen).
+  useEffect(() => {
+    if (scope === 'home' || ccAvail === null || (ccAvail === true && mode === 'cc')) return;
+    const d = takeChatDraft(scope);
+    if (d) setText(d);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scope, ccAvail, mode]);
   const onMode = (m: ChatMode) => {
     setModeState(m);
     if (scope !== 'home') setMode(scope, m);

@@ -196,7 +196,10 @@ export interface ApiSpec {
   'inbox.undo': { req: { materialId: string }; res: { ok: true } };
   /** What `inbox.undo` (and 「撤销并删除」) would do now; writes nothing. */
   'inbox.undoPreview': { req: { materialId: string }; res: InboxUndoPreview };
-  'inbox.retry': { req: { materialId: string }; res: { rev: number } };
+  /** `as: 'need'`: analysed again as needs, never as a reference (「还是当需求拆」). */
+  'inbox.retry': { req: { materialId: string; as?: 'need' }; res: { rev: number } };
+  /** 「加为 X 项目的参考」: the material becomes a reference of the project; undone by inbox.undo (the reference goes to 最近删除). */
+  'inbox.addReference': { req: { materialId: string; projectId: Id; needIds?: Id[]; purpose?: string | null; title?: string }; res: { referenceId: string; projectId: Id } };
   /**
    * Soft delete (to 最近删除, purged after 30 days). A committed material: `hide` (default; what went
    * into projects stays) or `undo` (the batch is undone first, within its undo window). An `input:` /
@@ -229,11 +232,94 @@ export interface ApiSpec {
   'need.create': { req: NeedCreateReq; res: { needId: Id; roundId: Id; createdRound: { roundId: Id; title: string; due: IsoDate } | null } };
   /** The project's 最近删除: needs deleted in the last 30 days (not those deleted with a root, which are listed under it). */
   'needs.deleted': { req: { projectId: Id }; res: { needs: DeletedNeedCard[] } };
+  // --- 「参考」: each project's reference library (server rows, not events), readable by its members.
+  'references.list': { req: { projectId: Id; needId?: Id }; res: { references: Reference[]; byNeed: Record<Id, number> } };
+  /** With a document's extracted text (clipped). */
+  'references.get': { req: { projectId: Id; referenceId: string }; res: ReferenceDetail };
+  'references.add': { req: { projectId: Id } & ReferenceAddReq; res: Reference };
+  'references.update': { req: { projectId: Id; referenceId: string; title?: string; purpose?: string | null; needIds?: Id[] }; res: Reference };
+  /** Soft: to 最近删除 for 30 days. */
+  'references.remove': { req: { projectId: Id; referenceId: string }; res: { ok: true } };
+  'references.restore': { req: { projectId: Id; referenceId: string }; res: Reference };
+  'references.deleted': { req: { projectId: Id }; res: { references: DeletedReference[] } };
+  /** For good (a repo this server cloned is deleted too). */
+  'references.purge': { req: { projectId: Id; referenceId: string }; res: { ok: true } };
+  /** The git repos under ~/github on the server (R4's picker); only for accounts that run Claude Code sessions. */
+  /** MCP add_reference: a link, a repo (GitHub URL or ~/github path) or a text document, with linked need codes. */
+  'references.agentAdd': { req: { projectId: Id; kind: ReferenceKind; title?: string; purpose?: string; url?: string; path?: string; text?: string; fileName?: string; needCodes?: string[] }; res: Reference };
+  'references.repos': { req: Record<string, never>; res: { repos: { path: string; name: string; branch: string | null; lastCommitAt: IsoTime | null }[] } };
   'inbox.settings': { req: Record<string, never>; res: InboxSettings };
   'inbox.setSettings': { req: { analyzer: InboxAnalyzer }; res: InboxSettings };
 }
 
 export type InboxRemoveMode = 'hide' | 'undo';
+
+export type ReferenceKind = 'doc' | 'link' | 'repo';
+
+export interface Reference {
+  id: string;
+  projectId: Id;
+  /** Its number in the project, 「见 [n]」: given on add, never reused (a removed one leaves a gap, a restored one keeps it). */
+  seq: number;
+  kind: ReferenceKind;
+  title: string;
+  /** One line: what it is for. */
+  purpose: string | null;
+  /** The purpose was prefilled by the AI. */
+  purposeAuto?: boolean;
+  /** How it came in: the 参考 page, the 需求 inbox, the project chat, an agent over MCP. */
+  via?: 'upload' | 'inbox' | 'chat' | 'mcp';
+  /** Linked needs (deleted ones drop out). */
+  needIds: Id[];
+  addedBy: Id;
+  addedAt: IsoTime;
+  updatedAt: IsoTime;
+  /** Opens at GET /v1/blobs/:blobHash. */
+  doc?: { blobHash: string; fileName: string; mediaType: string; size: number; pages?: number };
+  link?: { url: string; site: 'web' | 'notion' | 'overleaf' | 'github' };
+  /** `path` is on the server: a shallow clone (github) or a directory inside ~/github (local). Read-only for agents. */
+  repo?: {
+    source: 'github' | 'local';
+    url: string | null;
+    path: string;
+    name: string;
+    state: 'cloning' | 'ready' | 'failed';
+    error?: string;
+    /** The checked-out branch and its latest commit. A GitHub clone follows the remote's default branch. */
+    branch?: string;
+    commit?: { sha: string; subject: string; at: IsoTime };
+    /** Last fetch of a GitHub clone (on open, a Claude Code turn, every 10 minutes at most). */
+    fetchedAt?: IsoTime;
+    /** Fetching has failed since then: the clone keeps its last version. */
+    staleSince?: IsoTime;
+  };
+  deletedAt?: IsoTime;
+}
+
+/** references.get extras: a document's text; a repo's README (first 40 lines) and its top two levels of files (`name` is the path). */
+export interface ReferenceDetail extends Reference {
+  text?: string;
+  readme?: string;
+  tree?: { name: string; dir: boolean; note?: string }[];
+}
+
+export type DeletedReference = Reference & { deletedAt: IsoTime; purgeAt: IsoTime };
+
+/**
+ * doc: `blobHash` (uploaded first) + `fileName` (md, txt, pdf, docx) + `mediaType`; link: `url` (http/https);
+ * repo: `url` (https://github.com/owner/name, cloned) or `path` (a directory inside ~/github on the server).
+ */
+export interface ReferenceAddReq {
+  kind: ReferenceKind;
+  title?: string;
+  purpose?: string;
+  needIds?: Id[];
+  blobHash?: string;
+  fileName?: string;
+  mediaType?: string;
+  url?: string;
+  path?: string;
+}
 
 export interface NeedCreateReq {
   projectId: Id;
@@ -272,6 +358,8 @@ export interface InboxUndoPreview {
   deadlines: { roundId: Id; projectId: Id; title: string; due: IsoDate }[];
   /** The project the commit made: archived unless something else went into it since. */
   newProject: Id | null;
+  /** A material added as a reference: undo moves it to the project's 最近删除. */
+  reference?: { referenceId: string; title: string };
   /** Changes since the commit to the needs undo deletes or rewrites (not merge targets), oldest first. */
   changedSince: { needId: Id; code: string; title: string; what: 'status' | 'title' | 'round' | 'owner' | 'parent' | 'text' | 'work' | 'child'; status?: NeedStatus; by: Id; byName: string; byMe: boolean; at: IsoTime }[];
 }
@@ -381,6 +469,8 @@ export interface InboxCommitSummary {
   createdRounds?: { roundId: Id; projectId: Id; title: string; due: IsoDate }[];
   /** Items whose new need ended up under no deadline. */
   undatedItems?: string[];
+  /** Added as a reference instead (inbox.addReference). */
+  reference?: { referenceId: string; projectId: Id };
   undoUntil: IsoTime;
 }
 
@@ -406,6 +496,10 @@ export interface InboxMaterial {
   committed?: (InboxCommitSummary & { at: IsoTime }) | null;
   /** Set while it is in 最近删除. */
   deletedAt?: IsoTime;
+  /** The analyzer's call: things to do, or material to consult (absent = need). */
+  nature?: 'need' | 'reference';
+  /** For a reference: what it would be added as, in the suggested project (routing.candidates[0]); the other candidates are 「也可以加到」. */
+  reference?: { kind: ReferenceKind; title: string; purpose: string | null; source?: string; suggestedNeeds: { needId: Id; reason?: string }[] };
   /** Who analysed it; `fallbackReason` when Claude Code was tried and DeepSeek finished (「这次用 DeepSeek 分析」). */
   analyzer?: InboxAnalyzer;
   fallbackReason?: string;
@@ -425,7 +519,8 @@ export interface InboxCard {
   progress?: { page: number; pages: number } | null;
   counts: { items: number; projects: number; duplicates: number; conflicts: number };
   projectIds: Id[];
-  committed?: { projectIds: Id[]; count: number };
+  committed?: { projectIds: Id[]; count: number; reference?: { referenceId: string; projectId: Id } };
+  nature?: 'need' | 'reference';
   error?: { code: string; message: string };
   /** The top AI-suggested projects, with one line each. */
   suggestions?: { projectId: Id; reason: string }[];

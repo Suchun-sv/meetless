@@ -20,6 +20,7 @@ import { checkCsrf, parseCookies } from '../web/cookies';
 import type { ProjectAi } from '../agents/deepseek';
 import type { CcManager } from '../cc/manager';
 import type { InboxManager } from '../inbox/manager';
+import type { ReferenceManager } from '../references/manager';
 import type { OfficeViewer } from '../office/onlyoffice';
 import type { RateLimiter } from './ratelimit';
 import type { ServerConfig } from '../server';
@@ -173,6 +174,8 @@ export interface ApiDeps {
   cc?: CcManager;
   /** The 「需求」 inbox. */
   inbox?: InboxManager;
+  /** 「参考」. */
+  references?: ReferenceManager;
 }
 
 type AuthOf<K extends ApiName> = (typeof API_ROUTES)[K]['auth'];

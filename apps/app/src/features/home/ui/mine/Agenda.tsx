@@ -68,7 +68,7 @@ function Row({ it, open, hl, onToggle }: { it: AgendaItem; open: boolean; hl: bo
         <View style={{ flex: 1, minWidth: 0 }}>
           <View style={styles.spanBox}>
             <Stripes light style={{ borderRadius: 8 }} />
-            <Text weight="semibold" tight numberOfLines={1} style={{ fontSize: 15, flexShrink: 1 }}>
+            <Text weight="semibold" tight numberOfLines={1} style={{ fontSize: 15, lineHeight: 20, flexShrink: 1 }}>
               {it.round.title}
             </Text>
             <Text color="textSecondary" tight style={{ fontSize: 12.5 }}>
@@ -134,12 +134,12 @@ function DateCol({ date, items, hl }: { date: IsoDate; items: AgendaItem[]; hl: 
     <View style={styles.agd}>
       {isToday ? (
         <View style={styles.todayNum}>
-          <Text color="textInverse" weight="semibold" tight style={{ fontSize: 17 }}>
+          <Text color="textInverse" weight="semibold" tight style={{ fontSize: 17, lineHeight: 21 }}>
             {String(dayOfMonth(date))}
           </Text>
         </View>
       ) : (
-        <Text weight="semibold" tight style={{ fontSize: 21, letterSpacing: -0.4, color: hl && u ? u.fg : colors.text }}>
+        <Text weight="semibold" tight style={{ fontSize: 21, lineHeight: 26, letterSpacing: -0.4, color: hl && u ? u.fg : colors.text }}>
           {String(dayOfMonth(date))}
         </Text>
       )}
@@ -179,7 +179,7 @@ export function Agenda({ items, open, onToggle, hl, onAnchor }: { items: AgendaI
         if (b.kind === 'month')
           return (
             <View key={`m${b.date}`} style={[styles.month, sep]}>
-              <Text weight="semibold" tight style={{ fontSize: 28, letterSpacing: -0.56 }}>
+              <Text weight="semibold" tight style={{ fontSize: 28, lineHeight: 34, letterSpacing: -0.56 }}>
                 {monthLabel(b.date, today, locale)}
               </Text>
               <Text color="textTertiary" tight style={{ fontSize: 13.5 }}>

@@ -93,7 +93,7 @@ export function MineCalendar({ items, page, onSwipe, onToggle, onPick, picked }:
                   <View>
                     {ring ? <View pointerEvents="none" style={styles.ring} /> : null}
                     <View style={[styles.num, first && !d.out && styles.numTag, tint ? { backgroundColor: tint } : null, d.today && styles.today]}>
-                      <Text tight weight={first && !d.out ? 'semibold' : tint || d.today ? 'semibold' : 'medium'} style={{ fontSize: first && !d.out ? 12 : 16.5, color: fg }}>
+                      <Text tight weight={first && !d.out ? 'semibold' : tint || d.today ? 'semibold' : 'medium'} style={{ fontSize: first && !d.out ? 12 : 16.5, lineHeight: first && !d.out ? 15 : 20, color: fg }}>
                         {first && !d.out ? monthName(d.date, locale) : String(dayOfMonth(d.date))}
                       </Text>
                     </View>

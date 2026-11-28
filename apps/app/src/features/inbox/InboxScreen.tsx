@@ -19,7 +19,7 @@ import { ActionMenu, closeOpenRow, ConfirmDialog, RED, SwipeRow } from './delete
 import { RemoveSheet } from './delete/RemoveSheet';
 import { useDeleteActions } from './delete/useDeleteActions';
 import { DueSheet } from '../needs/ui/DueSheet';
-import { placeable, usePlace } from './place/usePlace';
+import { isReference, placeable, usePlace } from './place/usePlace';
 import { ProjectPicker } from './review/ProjectPicker';
 import { reviewOf } from './review/types';
 
@@ -60,7 +60,8 @@ function DoneToast({ onUndone }: { onUndone: () => void }) {
   const look = () => {
     clearDoneToast();
     const pid = toast.projectIds[0];
-    if (pid) router.push(routePath({ view: 'board', projectId: pid }) as Href);
+    if (toast.lookHref) router.push(toast.lookHref as Href);
+    else if (pid) router.push(routePath({ view: 'board', projectId: pid }) as Href);
   };
   if (toast.action) {
     const act = toast.action;
@@ -219,9 +220,10 @@ export function InboxScreen() {
     }
     router.push(`/inbox/${encodeURIComponent(c.id)}` as Href);
   };
-  /** 去处理: B4 for duplicates and conflicts, B7 when it needs a new project. */
+  /** 去处理: B4 for duplicates and conflicts, B7 when it needs a new project, B3 for a reference. */
   const fix = (c: InboxCard) => {
-    if (local) return open(c);
+    // A reference opens on its own page (A2's B3 reference variant), not the item list.
+    if (local || isReference(c)) return open(c);
     router.push(`/inbox/${encodeURIComponent(c.id)}${c.projectIds.length ? '?step=items' : ''}` as Href);
   };
   const look = (c: InboxCard) => {

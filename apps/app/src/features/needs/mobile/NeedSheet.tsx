@@ -20,6 +20,7 @@ import { HandoffBlock } from '../../handoff/HandoffBlock';
 import { themeTone } from '../ui/kit';
 import { NeedTrailSheet } from '../../lineage/NeedTrail';
 import { DeleteNeedSheet, DESTRUCTIVE } from './DeleteNeed';
+import { NeedReferences } from '@/features/references/NeedReferences';
 
 const EXT_MENU: NeedStatus[] = ['todo', 'doing', 'partial', 'met', 'moved', 'dropped'];
 const HYP_MENU: NeedStatus[] = ['testing', 'held', 'refuted', 'parked'];
@@ -220,6 +221,7 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
             </View>
           </Pressable>
           {pick === 'owner' ? <OwnerEdit n={n} b={b} /> : null}
+          <NeedReferences projectId={projectId} needId={n.id} />
         </View>
 
         {vm.source.quote ? (

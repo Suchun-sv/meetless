@@ -209,7 +209,7 @@ export function MineScreen() {
       )}
       {hl ? (
         <View style={styles.pin}>
-          <Text weight="semibold" tight style={{ fontSize: 20, letterSpacing: -0.4 }}>
+          <Text weight="semibold" tight style={{ fontSize: 20, lineHeight: 25, letterSpacing: -0.4 }}>
             {monthLabel(hl, today, locale)}
           </Text>
         </View>
@@ -238,9 +238,9 @@ const styles = StyleSheet.create({
   h1: { fontSize: 26, lineHeight: 31, letterSpacing: -0.52 },
   sub: { fontSize: 15, lineHeight: 22, marginTop: 3 },
   vr: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingTop: 12, paddingBottom: 6, paddingHorizontal: space[5] },
-  vt: { flex: 1, fontSize: 15, letterSpacing: -0.45 },
+  vt: { flex: 1, fontSize: 15, lineHeight: 19, letterSpacing: -0.45 },
   // Across a year the title is smaller, so 「2026年12月 – 2027年1月」 stays on one line with its years.
-  vtLong: { fontSize: 12.5, letterSpacing: -0.3 },
+  vtLong: { fontSize: 12.5, lineHeight: 16, letterSpacing: -0.3 },
   pager: { width: 22, height: 32, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   today: { backgroundColor: colors.surface, borderRadius: 9, paddingHorizontal: 8, height: 32, justifyContent: 'center', marginLeft: 2 },
   pin: { height: 44, flexDirection: 'row', alignItems: 'center', paddingHorizontal: space[5], backgroundColor: colors.bg, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },

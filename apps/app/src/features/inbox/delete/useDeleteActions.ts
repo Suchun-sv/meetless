@@ -4,6 +4,7 @@ import { useApp } from '@/state';
 import { clearProcessed, removeMaterial, removeMaterials, restoreMaterial, retryMaterial, undoMaterial, type ApiFn, type InboxCard } from '../model/api';
 import { showDoneToast } from '../model/toast';
 import { inboxChanged } from '../model/watch';
+import { isReference } from '../place/usePlace';
 import type { ConfirmSpec, SwipeAction, MenuRow } from './parts';
 
 /** A material synthesised from a project's pending items: deleting ignores them for good. */
@@ -185,7 +186,8 @@ export function useDeleteActions(
         case 'ready':
           return [
             { label: t('del.open'), onPress: () => open(c) },
-            { label: t('del.acceptAll'), onPress: () => void place([c]), testID: 'menu-accept' },
+            // A reference goes in from its page (加为 X 的参考), not as needs.
+            ...(isReference(c) ? [] : [{ label: t('del.acceptAll'), onPress: () => void place([c]), testID: 'menu-accept' }]),
             ...(isLocalItem(c) ? [] : [{ label: t('v4.move'), onPress: () => move(c), testID: 'menu-move' }]),
             { label: t('del.delete'), danger: true, onPress: () => askDelete([c]), testID: 'menu-delete' },
           ];

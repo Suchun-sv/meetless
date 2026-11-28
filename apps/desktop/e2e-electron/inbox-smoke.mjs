@@ -50,7 +50,24 @@ const go = async (path, wait) => {
   await sleep(1500);
 };
 const api = (name, input) => win.evaluate(([n, i]) => window.meetless.api(n, i), [name, input]);
-const added = new Set();
+// Other agents test live on the same account, so the smoke removes exactly the materials it created:
+// the ids its own inbox.add calls return, recorded in the main process (where the app's API calls go out).
+// A deduplicated add (existing: true) points at someone else's material and is never recorded.
+await app.evaluate(() => {
+  const f = globalThis.fetch;
+  globalThis.__smokeCreated = [];
+  globalThis.fetch = async (u, init) => {
+    const r = await f(u, init);
+    const add = String(init?.method ?? '').toUpperCase() === 'POST' && /\/v1\/inbox\/?$/.test(new URL(String(u)).pathname);
+    if (add && r.ok) {
+      const j = await r.clone().json().catch(() => null);
+      const d = j?.data ?? j;
+      if (d?.id && !d.existing) globalThis.__smokeCreated.push(d.id);
+    }
+    return r;
+  };
+});
+const created = async () => new Set(await app.evaluate(() => globalThis.__smokeCreated));
 async function step(name, fn) {
   try {
     await fn();
@@ -59,10 +76,11 @@ async function step(name, fn) {
     await shot(`fail-${name.replace(/[^a-z0-9]+/gi, '-')}`).catch(() => undefined);
   }
 }
-const inboxIds = async () => {
+const inboxCards = async () => {
   const r = await api('inbox.list', {});
-  return r.ok ? [...r.data.pending, ...r.data.recent].map((c) => c.id) : [];
+  return r.ok ? [...r.data.pending, ...r.data.recent] : [];
 };
+const inboxIds = async () => (await inboxCards()).map((c) => c.id);
 
 try {
   await win.waitForLoadState('domcontentloaded');
@@ -95,7 +113,6 @@ try {
     await shot('02-mine-paged');
     check('我的 calendar pages on a swipe', before !== after, after.split('\n')[0]);
   });
-  const before = new Set(await inboxIds());
   await step('需求 tab', async () => {
     await go('/inbox', 'inbox');
     await sleep(1500);
@@ -107,7 +124,8 @@ try {
     await tid('inbox-card').first().click();
     await tid('material').first().waitFor({ timeout: 30_000 });
     await sleep(2000);
-    const b3 = (await tid('rv-suggest').count()) + (await tid('rv-items').count()) + (await tid('rv-split').count());
+    // A material the analyzer calls reference material opens on B3's reference variant (参考) instead.
+    const b3 = (await tid('rv-suggest').count()) + (await tid('rv-items').count()) + (await tid('rv-split').count()) + (await tid('rv-reference').count());
     await shot('04-material');
     check('a pending material opens on its review (B3)', b3 > 0, `${b3} review blocks`);
   });
@@ -117,9 +135,7 @@ try {
     await chooser.setFiles(note);
     await sleep(4000);
     await shot('05-file-picked');
-    const now = await inboxIds();
-    const fresh = now.filter((id) => !before.has(id));
-    fresh.forEach((id) => added.add(id));
+    const fresh = [...(await created())];
     check('文件 picker opens and the picked file comes in', fresh.length >= 1, `${fresh.length} new`);
   });
   await step('album picker', async () => {
@@ -128,8 +144,7 @@ try {
     await chooser.setFiles(png);
     await sleep(4000);
     await shot('06-album-picked');
-    const fresh = (await inboxIds()).filter((id) => !before.has(id) && !added.has(id));
-    fresh.forEach((id) => added.add(id));
+    const fresh = [...(await created())];
     check('相册 picker opens without a crash', true, `${fresh.length} new`);
   });
   await step('drag and drop', async () => {
@@ -144,7 +159,6 @@ try {
     await sleep(5000);
     await shot('07-dropped');
     const ids = await inboxIds();
-    ids.filter((id) => !before.has(id)).forEach((id) => added.add(id));
     check('a dropped file comes in (or at least nothing breaks)', ids.length > n0, `${n0} -> ${ids.length}`);
   });
   await step('board', async () => {
@@ -158,6 +172,7 @@ try {
     check('need detail opens', true);
   });
   // Take back what the pickers and the drop added (no commit was made): once analysed, remove them.
+  const added = await created();
   for (const id of added) {
     for (let i = 0; i < 40; i++) {
       const r = await api('inbox.remove', { materialId: id });

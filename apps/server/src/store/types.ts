@@ -146,6 +146,15 @@ export interface InboxRow {
   doc: unknown;
 }
 
+/** A project's reference (「参考」): its whole record as JSON (src/references). */
+export interface ReferenceRow {
+  id: string;
+  projectId: Id;
+  createdAt: IsoTime;
+  updatedAt: IsoTime;
+  doc: unknown;
+}
+
 /** One MCP call, logged for the agent activity view. */
 export type AgentCallRow = AgentCall & { userId: Id };
 
@@ -189,6 +198,11 @@ export interface AccountStore {
   inboxOf(userId: Id): Promise<InboxRow[]>;
   putInbox(r: InboxRow): Promise<void>;
   deleteInbox(id: string): Promise<void>;
+  reference(id: string): Promise<ReferenceRow | null>;
+  /** The project's references (removed ones too), oldest first. */
+  referencesOf(projectId: Id): Promise<ReferenceRow[]>;
+  putReference(r: ReferenceRow): Promise<void>;
+  deleteReference(id: string): Promise<void>;
   /** Per-user server-side settings (the inbox analyzer, its token), as JSON. */
   userSettings(userId: Id): Promise<Record<string, unknown> | null>;
   putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void>;

@@ -11,9 +11,9 @@ import { useApp, useGo } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { useHeaderActions, useHeaderBack } from '@/shell/chrome';
 import { urgencyTone } from '@/ui/urgency';
-import { daysBetween, myProjectIds, type Id } from '@meetless/core';
+import { clip, daysBetween, myProjectIds, type Id } from '@meetless/core';
 import { projectColors } from '../../home/model/mine';
-import { rerouteMaterial, type ApiFn } from '../model/api';
+import { addAsReference, rerouteMaterial, retryAsNeeds, type ApiFn } from '../model/api';
 import { ProjectPicker } from './ProjectPicker';
 import { DueSheet } from '../../needs/ui/DueSheet';
 import type { DuePick } from '../../needs/model/due';
@@ -429,10 +429,17 @@ export function MaterialReview({
   const [menu, setMenu] = useState(false);
   const [picker, setPicker] = useState<{ itemIds?: string[]; current: string | null } | null>(null);
   const [rerouting, setRerouting] = useState<string | null>(null);
+  /** A reference (参考): 「还是当需求拆」 switches to the needs flow; the purpose and linked needs as edited. */
+  const [asNeeds, setAsNeeds] = useState(false);
+  const [refPurpose, setRefPurpose] = useState<string | null>(null);
+  const [refOff, setRefOff] = useState<Set<string>>(new Set());
+  /** The project a reference goes to when the user picked one (a bare URL may come with no candidates). */
+  const [refProject, setRefProject] = useState<string | null>(null);
   /** 选截止 is open for these items; `commit` sends once a date is picked (none: just set it). */
   const [dueAsk, setDueAsk] = useState<{ ids: string[]; commit: 'all' | 'some' | null } | null>(null);
   const sent = useRef(false);
   useEffect(() => {
+    setRefProject(null);
     setPlan(initialPlan(m));
     setForm(newProjectForm(m));
     setStep(startStep);
@@ -474,7 +481,7 @@ export function MaterialReview({
       onClose={() => setPicker(null)}
       material={m}
       current={picker?.current ?? null}
-      onPick={(pid) => void pick({ projectId: pid }, picker?.itemIds)}
+      onPick={(pid) => (setRefProject(pid), void pick({ projectId: pid }, picker?.itemIds))}
       onNew={() => void pick(NEW, picker?.itemIds)}
     />
   );
@@ -768,6 +775,153 @@ export function MaterialReview({
     );
   }
 
+  // ---------------------------------------------------------------- 参考 (the analyzer says it is a reference)
+  const ref = m.nature === 'reference' && m.reference ? m.reference : null;
+  if (ref && !asNeeds) {
+    const rpid = refProject ?? m.routing?.candidates[0]?.projectId ?? '';
+    const purpose = refPurpose ?? ref.purpose ?? '';
+    const needIds = ref.suggestedNeeds.map((x) => x.needId).filter((id) => !!live.needs[id] && live.needs[id]!.projectId === rpid && !refOff.has(id));
+    const addRef = async () => {
+      if (sent.current) return;
+      sent.current = true;
+      setBusy(true);
+      try {
+        let r: { referenceId: string };
+        try {
+          r = await addAsReference(api as unknown as ApiFn, m.id, { projectId: rpid, needIds, purpose: purpose.trim() || undefined, title: ref.title });
+        } catch (e) {
+          // Dev builds stand in while S2's route is missing; production shows the error.
+          if (!(__DEV__ || process.env.EXPO_PUBLIC_INBOX_MOCK === '1')) throw e;
+          await new Promise((res) => setTimeout(res, 600));
+          r = { referenceId: 'ref-mock' };
+        }
+        const body: CommitBody = { items: [] };
+        onCommitted({ batchId: '', projectIds: [rpid], created: 0, merged: 0, changedDue: 0, undoUntil: '', reference: { referenceId: r.referenceId, title: ref.title }, materialId: m.id, body });
+      } catch (e) {
+        sent.current = false;
+        notify('error', errorText(e instanceof Error ? e.message : 'NETWORK'));
+      } finally {
+        setBusy(false);
+      }
+    };
+    const reasonRefRuns = reasonFor(m, rpid);
+    const others = (m.routing?.candidates ?? []).filter((c) => c.projectId !== rpid && P.ids.includes(c.projectId));
+    const suggested = ref.suggestedNeeds.filter((x) => live.needs[x.needId] && (!rpid || live.needs[x.needId]!.projectId === rpid));
+    const aiPurpose = refPurpose === null && !!ref.purpose;
+    return (
+      <ScrollView testID="rv-reference" contentContainerStyle={styles.scroll} keyboardShouldPersistTaps="handled">
+        {readLine}
+        {aiNote}
+        {pickerSheet}
+        <View style={styles.sug}>
+          <Text size="sm" weight="semibold" color="textTertiary">
+            {t('rv.ref.suggest')}
+          </Text>
+          <View style={[styles.row, { gap: 10, marginTop: 4 }]}>
+            <Icon name="file" size={22} color="info" />
+            <Text weight="semibold" tight style={[styles.sname, { fontSize: 22, lineHeight: 28 }]} numberOfLines={2}>
+              {t('rv.ref.verdict')}
+            </Text>
+          </View>
+          <Text size="md" color="textSecondary" style={{ lineHeight: 23, marginTop: 8 }}>
+            {reasonRefRuns.length
+              ? reasonRefRuns.map((r, k) =>
+                  r.bold ? (
+                    <Text key={k} size="md" weight="semibold">
+                      {r.text}
+                    </Text>
+                  ) : (
+                    r.text
+                  ),
+                )
+              : rpid ? t('rv.ref.into', { name: P.name(rpid) }) : t('rv.ref.noProject')}
+          </Text>
+          <View style={[styles.row, { marginTop: 10 }]}>
+            <Tag label={t(`rv.ref.kind.${ref.kind}`)} />
+            <Text size="sm" numberOfLines={1} style={{ flex: 1 }} color="textSecondary">
+              {ref.title}
+            </Text>
+          </View>
+          <View style={[styles.row, { marginTop: 10, marginBottom: 5 }]}>
+            <Text size="sm" weight="semibold" color="textTertiary">
+              {t('rv.ref.purpose')}
+            </Text>
+            {aiPurpose ? (
+              <View style={styles.aiChip}>
+                <Icon name="sparkle" size={12} color="ai" />
+                <Text size="xs" weight="semibold" color="ai" tight>
+                  {t('rv.ref.aiFilled')}
+                </Text>
+              </View>
+            ) : null}
+          </View>
+          <TextField testID="rv-ref-purpose" value={purpose} placeholder={t('rv.ref.purposePh')} onChangeText={setRefPurpose} style={styles.fi} />
+          {suggested.length ? (
+            <>
+              <Text style={styles.fl}>{t('rv.ref.links')}</Text>
+              <View style={[styles.row, { flexWrap: 'wrap', gap: 8 }]}>
+                {suggested.map((x) => {
+                    const n = live.needs[x.needId]!;
+                    const on = !refOff.has(x.needId);
+                    return (
+                      <Pressable
+                        key={x.needId}
+                        testID="rv-ref-need"
+                        accessibilityRole="checkbox"
+                        accessibilityState={{ checked: on }}
+                        accessibilityHint={x.reason}
+                        onPress={() => setRefOff((o) => { const nx = new Set(o); if (nx.has(x.needId)) nx.delete(x.needId); else nx.add(x.needId); return nx; })}
+                        style={[styles.needPill, on && styles.needPillOn]}
+                      >
+                        <Text size="sm" color={on ? 'textInverse' : 'text'} tight numberOfLines={1}>
+                          {`${n.code}  ${clip(n.title, 8)}`}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
+              </View>
+            </>
+          ) : null}
+          {rpid ? (
+            <Button testID="rv-ref-add" variant="primary" label={t('rv.ref.add', { name: P.name(rpid) })} busy={busy} onPress={() => void addRef()} style={[styles.wide, { marginTop: 16 }]} />
+          ) : (
+            <Button testID="rv-ref-choose" variant="primary" label={t('rv.ref.choose')} onPress={() => setPicker({ current: null })} style={[styles.wide, { marginTop: 16 }]} />
+          )}
+          <Button testID="rv-ref-as-needs" variant="ghost" label={t('rv.ref.asNeeds')} disabled={busy} onPress={() => (m.items.length ? setAsNeeds(true) : void retryAsNeeds(api as unknown as ApiFn, m.id).catch((e: unknown) => notify('error', errorText(e instanceof Error ? e.message : 'NETWORK'))))} style={styles.wide} />
+        </View>
+        <Text size="sm" weight="semibold" color="textSecondary" style={styles.sech}>
+          {t('rv.ref.alsoTo')}
+        </Text>
+        <View style={styles.alts}>
+          {others.map((c, k) => (
+            <Pressable key={c.projectId} testID="rv-ref-alt" accessibilityRole="radio" onPress={() => (setRefProject(c.projectId), void pick({ projectId: c.projectId }))} style={[styles.alt, k > 0 && styles.hair]}>
+              <View style={styles.rad} />
+              <Bar color={P.color(c.projectId)} />
+              <View style={{ flex: 1 }}>
+                <Text size="md" weight="medium">
+                  {P.name(c.projectId)}
+                </Text>
+                {c.reason ? (
+                  <Text size="sm" color="textTertiary" numberOfLines={2}>
+                    {c.reason}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+          ))}
+          <Pressable testID="rv-pick" accessibilityRole="button" onPress={() => setPicker({ current: rpid })} style={[styles.alt, others.length ? styles.hair : null]}>
+            <View style={[styles.rad, styles.radPlus]}>
+              <Icon name="plus" size={12} color="textSecondary" />
+            </View>
+            <Text size="md" weight="medium" style={{ flex: 1 }}>
+              {t('rv.ref.otherProject')}
+            </Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    );
+  }
+
   // ---------------------------------------------------------------- B3
   const pid = 'projectId' in target ? target.projectId : '';
   const reason = reasonFor(m, pid);
@@ -949,7 +1103,16 @@ export function MaterialCommitted({ material, undo }: { material: unknown; undo:
     <ScrollView testID="rv-committed" contentContainerStyle={styles.scroll}>
       <MaterialCard m={m} />
       <View style={[styles.sug, { gap: space[2] }]}>
-        {pids.map((pid) => (
+        {m.committed?.reference ? (
+          <View testID="rv-committed-ref" style={styles.row}>
+            <Icon name="check" size={16} color="success" />
+            <Bar color={P.color(m.committed.reference.projectId)} h={16} />
+            <Text size="md" weight="medium" style={{ flex: 1 }}>
+              {t('rv.ref.added', { name: P.name(m.committed.reference.projectId), title: m.reference?.title ?? m.title })}
+            </Text>
+          </View>
+        ) : null}
+        {m.committed?.reference ? null : pids.map((pid) => (
           <Pressable key={pid} accessibilityRole="link" onPress={() => go({ view: 'board', projectId: pid })} style={styles.row}>
             <Icon name="check" size={16} color="success" />
             <Bar color={P.color(pid)} h={16} />
@@ -959,7 +1122,7 @@ export function MaterialCommitted({ material, undo }: { material: unknown; undo:
             <Icon name="chevron" size={14} color="textTertiary" />
           </Pressable>
         ))}
-        {m.items.map((i) => (
+        {m.committed?.reference ? null : m.items.map((i) => (
           <View key={i.id} style={styles.row}>
             <Tag label={t(TYPE_KEY[i.type])} tone={i.type === 'rev' ? 'rev' : 'plain'} />
             <Text size="sm" numberOfLines={1} style={{ flex: 1 }}>
@@ -1020,6 +1183,9 @@ const styles = StyleSheet.create({
   ckRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 6 },
   ck: { width: 20, height: 20, borderRadius: 10, borderWidth: 1.5, borderColor: colors.borderStrong, alignItems: 'center', justifyContent: 'center' },
   ckOn: { backgroundColor: colors.success, borderColor: colors.success },
+  aiChip: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 7, paddingVertical: 2, borderRadius: 6, backgroundColor: colors.aiBg },
+  needPill: { paddingHorizontal: 14, paddingVertical: 8, borderRadius: 9999, borderWidth: 1, borderColor: colors.borderStrong, backgroundColor: colors.bg },
+  needPillOn: { backgroundColor: colors.text, borderColor: colors.text },
   skel: { height: 14, borderRadius: 7, backgroundColor: colors.surface },
   warnBar: { gap: space[2], padding: space[3], borderRadius: 12, backgroundColor: colors.warningBg, marginHorizontal: 0 },
   pickRow: { flexDirection: 'row', alignItems: 'center', gap: space[2], paddingHorizontal: space[3], paddingVertical: 10, borderRadius: 10, backgroundColor: colors.textInverse },

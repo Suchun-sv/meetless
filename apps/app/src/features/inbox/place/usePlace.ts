@@ -21,9 +21,12 @@ export interface DueAsk {
   resolve: (picks: Map<string, DuePick> | null) => void;
 }
 
-/** A pending material 放进 can take in one tap: analysed, no duplicate or conflict, a suggested project. */
+/** A pending reference (S2's card.nature): it goes in as a reference from its page, not as needs. */
+export const isReference = (c: InboxCard): boolean => (c as InboxCard & { nature?: string }).nature === 'reference';
+
+/** A pending material 放进 can take in one tap: analysed, no duplicate or conflict, a suggested project, not a reference. */
 export function placeable(c: InboxCard): boolean {
-  return c.status === 'ready' && c.counts.duplicates === 0 && c.counts.conflicts === 0 && c.projectIds.length > 0;
+  return c.status === 'ready' && c.counts.duplicates === 0 && c.counts.conflicts === 0 && c.projectIds.length > 0 && !isReference(c);
 }
 
 /** Everything accepted as suggested (the material page's 全部接受), or null when it would make a new project. */

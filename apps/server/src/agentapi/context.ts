@@ -1,3 +1,4 @@
+import { needReferencesMarkdown } from '../references/context';
 import { randomUUID } from 'node:crypto';
 import { handoffForNeed, lastFetchedVersion, needContext, refreshPending } from '@meetless/core';
 import { contextLabels, resolveLocale } from '@meetless/i18n';
@@ -31,7 +32,11 @@ export async function fetchContext(deps: ApiDeps, p: Principal, req: ApiRequest<
   const locale = resolveLocale([wanted ?? user?.locale ?? 'en']);
   const need = resolveNeed(view, req.projectId, req.code);
   const L = contextLabels(locale);
-  const ctx = needContext(view, need.id, L);
+  const base = needContext(view, need.id, L);
+  // The references (参考) linked to the need: server rows, not in the core's context.
+  const refs = deps.references ? await deps.references.live(req.projectId) : [];
+  const extra = needReferencesMarkdown(refs, need.id, locale.startsWith('zh'));
+  const ctx = extra ? { ...base, markdown: `${base.markdown}\n${extra}` } : base;
 
   let recordedFetch = false;
   const h = handoffForNeed(view, need.id);

@@ -9,6 +9,7 @@ import type {
   CcProjectRow,
   CcSessionRow,
   InboxRow,
+  ReferenceRow,
   BlobMetaStore,
   DerivationRow,
   DerivationStore,
@@ -137,6 +138,15 @@ const MIGRATIONS: string[] = [
      user_id text primary key,
      doc jsonb not null
    );`,
+  // 「参考」: a project's reference library, one row per reference (not an event).
+  `create table ml_references (
+     id text primary key,
+     project_id text not null,
+     created_at timestamptz not null,
+     updated_at timestamptz not null,
+     doc jsonb not null
+   );
+   create index ml_references_project on ml_references (project_id, created_at);`,
 ];
 
 const MIGRATION_LOCK = 7_211_001;
@@ -597,6 +607,35 @@ export class PgAccountStore implements AccountStore {
 
   async deleteInbox(id: string): Promise<void> {
     await this.pool.query(`delete from ${this.t}.ml_inbox where id = $1`, [id]);
+  }
+
+  async reference(id: string): Promise<ReferenceRow | null> {
+    const r = await this.pool.query<{ id: string; project_id: string; created_at: Date; updated_at: Date; doc: unknown }>(
+      `select id, project_id, created_at, updated_at, doc from ${this.t}.ml_references where id = $1`,
+      [id],
+    );
+    const x = r.rows[0];
+    return x ? { id: x.id, projectId: x.project_id, createdAt: x.created_at.toISOString(), updatedAt: x.updated_at.toISOString(), doc: x.doc } : null;
+  }
+
+  async referencesOf(projectId: Id): Promise<ReferenceRow[]> {
+    const r = await this.pool.query<{ id: string; project_id: string; created_at: Date; updated_at: Date; doc: unknown }>(
+      `select id, project_id, created_at, updated_at, doc from ${this.t}.ml_references where project_id = $1 order by created_at`,
+      [projectId],
+    );
+    return r.rows.map((x) => ({ id: x.id, projectId: x.project_id, createdAt: x.created_at.toISOString(), updatedAt: x.updated_at.toISOString(), doc: x.doc }));
+  }
+
+  async putReference(r: ReferenceRow): Promise<void> {
+    await this.pool.query(
+      `insert into ${this.t}.ml_references (id, project_id, created_at, updated_at, doc) values ($1, $2, $3, $4, $5)
+       on conflict (id) do update set updated_at = excluded.updated_at, doc = excluded.doc`,
+      [r.id, r.projectId, r.createdAt, r.updatedAt, JSON.stringify(r.doc)],
+    );
+  }
+
+  async deleteReference(id: string): Promise<void> {
+    await this.pool.query(`delete from ${this.t}.ml_references where id = $1`, [id]);
   }
 
   async userSettings(userId: Id): Promise<Record<string, unknown> | null> {

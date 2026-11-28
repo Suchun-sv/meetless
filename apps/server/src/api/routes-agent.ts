@@ -68,7 +68,8 @@ const agentAsk: Handler<'agent.ask'> = async ({ p, req, deps }) => {
     if (!add && ai.enabled && isFreeQuestion(rules.answer) && !looksLikeQuestion(question)) add = (await ai.classify(p.userId, question)) === 'add';
     if (add) return { reply: await addAsInput(deps, p, scope, question, messageId, req.private === true, today) };
   }
-  return { reply: await ai.ask(view, areq, answerLocale(question, user.locale)) };
+  const refs = scope !== 'home' && deps.references ? await deps.references.live(scope) : [];
+  return { reply: await ai.ask(view, areq, answerLocale(question, user.locale), refs) };
 };
 
 /** Project agent handlers: spread into `HANDLERS` in `api/index.ts`. */

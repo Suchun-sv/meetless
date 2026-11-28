@@ -6,6 +6,7 @@ import { ACCOUNT_HANDLERS } from './routes-accounts';
 import { CC_HANDLERS } from './routes-cc';
 import { INBOX_HANDLERS } from './routes-inbox';
 import { NEED_HANDLERS } from './routes-needs';
+import { REFERENCE_HANDLERS } from './routes-references';
 import { AGENT_HANDLERS } from './routes-agent';
 import { TOKEN_HANDLERS } from './routes-tokens';
 import { INPUT_HANDLERS } from './routes-inputs';
@@ -54,6 +55,7 @@ export const HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   ...CC_HANDLERS,
   ...INBOX_HANDLERS,
   ...NEED_HANDLERS,
+  ...REFERENCE_HANDLERS,
 };
 
 const notImplemented = async (): Promise<never> => {

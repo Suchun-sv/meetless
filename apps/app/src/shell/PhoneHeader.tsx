@@ -38,10 +38,11 @@ const TITLE: Record<string, MessageKey> = {
   deleted: 'xp.recentlyDeleted',
 };
 
-/** The project's four segments (mobile-v1 decision 2: no timeline segment, inputs live in 脉络). */
+/** The project's five segments (mobile-v1 decision 2: no timeline segment, inputs live in 脉络; 参考 added for references). */
 const SEGMENTS = [
   { key: 'board', label: 'nav.board', href: (pid: Id) => routeToHref({ view: 'board', projectId: pid }) },
   { key: 'trail', label: 'view.lineage', href: (pid: Id) => `/p/${encodeURIComponent(pid)}/lineage` as Href },
+  { key: 'references', label: 'nav.references', href: (pid: Id) => routeToHref({ view: 'references', projectId: pid }) },
   { key: 'artifacts', label: 'nav.artifacts', href: (pid: Id) => routeToHref({ view: 'artifacts', projectId: pid }) },
   { key: 'deliveries', label: 'nav.deliveries', href: (pid: Id) => routeToHref({ view: 'deliveries', projectId: pid }) },
 ] as const satisfies readonly { key: string; label: MessageKey; href: (pid: Id) => Href }[];
@@ -53,7 +54,7 @@ export function phoneHeaderKind(path: string): 'mine' | 'inbox' | 'list' | 'proj
   if (path === '/inbox') return 'inbox';
   if (path === '/projects' || path === '/confirm') return 'list';
   const m = /^\/p\/[^/]+(\/[^/]+)?\/?$/.exec(path);
-  if (m && (!m[1] || ['/board', '/lineage', '/artifacts', '/deliveries'].includes(m[1]))) return 'project';
+  if (m && (!m[1] || ['/board', '/lineage', '/references', '/artifacts', '/deliveries'].includes(m[1]))) return 'project';
   // A need's sheet (03) and its trail (07) open over the project page.
   if (/^\/p\/[^/]+\/(need|lineage)\/[^/]+\/?$/.test(path)) return 'project';
   return 'compact';
@@ -110,7 +111,7 @@ function LargeTitle({ text, small }: { text: string; small?: boolean }) {
   );
 }
 
-/** The project header: ‹ 项目, actions and ⋯, the name, the current deadline line, the four segments. */
+/** The project header: ‹ 项目, actions and ⋯, the name, the current deadline line, the five segments. */
 function ProjectHeader({ projectId }: { projectId: Id }) {
   const { live, t, today, fmtDay, submit, me } = useApp();
   const router = useRouter();
@@ -193,7 +194,7 @@ function ProjectHeader({ projectId }: { projectId: Id }) {
           const on = s.key === seg;
           return (
             <Pressable key={s.key} testID={`seg-${s.key}`} accessibilityRole="tab" accessibilityState={{ selected: on }} onPress={() => !on && router.replace(s.href(projectId))} style={[styles.segItem, on && styles.segOn]}>
-              <Text size="sm" weight="medium" color={on ? 'text' : 'textSecondary'} tight>
+              <Text size="sm" weight="medium" color={on ? 'text' : 'textSecondary'} tight numberOfLines={1}>
                 {t(s.label)}
               </Text>
             </Pressable>
@@ -245,13 +246,15 @@ export function PhoneHeader() {
   // Compact: ‹ parent and the page's title. A material (/inbox/:id) goes back to 需求.
   const pid = cur.projectId;
   const inInbox = cur.path.startsWith('/inbox/');
-  const parent = pid ? noDots(live.projects[pid]?.name ?? '') : inInbox ? t('nav.board') : t('nav.home');
+  // One reference (/p/:pid/references/:id): ‹ 参考, no large title (the page shows the reference's own).
+  const inRef = !!pid && /^\/p\/[^/]+\/references\/[^/]+\/?$/.test(cur.path);
+  const parent = inRef ? t('nav.references') : pid ? noDots(live.projects[pid]?.name ?? '') : inInbox ? t('nav.board') : t('nav.home');
   const goBack = () => {
     if (router.canGoBack()) router.back();
-    else router.navigate(pid ? routeToHref({ view: 'board', projectId: pid }) : inInbox ? '/inbox' : '/');
+    else router.navigate(inRef ? routeToHref({ view: 'references', projectId: pid }) : pid ? routeToHref({ view: 'board', projectId: pid }) : inInbox ? '/inbox' : '/');
   };
   // 需求's 最近删除 (/inbox/trash) is a compact page under 需求 with its own title.
-  const key = cur.path === '/inbox/trash' ? 'xp.recentlyDeleted' : TITLE[cur.section];
+  const key = inRef ? undefined : cur.path === '/inbox/trash' ? 'xp.recentlyDeleted' : TITLE[cur.section];
   return (
     <View>
       <NavRow
@@ -273,8 +276,9 @@ const styles = StyleSheet.create({
   lt: { fontSize: 32, lineHeight: 37, letterSpacing: -0.64, paddingHorizontal: space[5], paddingTop: 2 },
   ltSm: { fontSize: 28, lineHeight: 33, letterSpacing: -0.56 },
   meta: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'baseline', columnGap: 12, rowGap: 2, paddingHorizontal: space[5], paddingTop: space[2], paddingBottom: space[4] },
-  seg: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: 9, padding: 2, marginHorizontal: space[5], marginBottom: space[3], height: 34 },
-  segItem: { flex: 1, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
+  // Five segments fit one line at 428 (and 375): a narrower side margin, no inner padding.
+  seg: { flexDirection: 'row', backgroundColor: colors.surface, borderRadius: 9, padding: 2, marginHorizontal: space[4], marginBottom: space[3], height: 34 },
+  segItem: { flex: 1, minWidth: 0, alignItems: 'center', justifyContent: 'center', borderRadius: 7 },
   segOn: { backgroundColor: colors.sheet, shadowColor: colors.text, shadowOpacity: 0.1, shadowRadius: 3, shadowOffset: { width: 0, height: 1 }, elevation: 1 },
 });
 

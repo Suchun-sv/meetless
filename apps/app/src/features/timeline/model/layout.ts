@@ -58,7 +58,10 @@ function layout<T>(
   get: { key: (x: T) => string; start: (x: T) => IsoDate; due: (x: T) => IsoDate; label: (x: T) => string },
 ): TimelineLayout<T> {
   const { s, e } = range;
-  const width = Math.max(avail || minWidth, ((e - s) / DAY) * MIN_PX_PER_DAY);
+  // Only slightly wider than the container (up to 30% more): squeeze it to fit rather than scroll a
+  // few px, which would cut the first labels at the edge.
+  const natural = ((e - s) / DAY) * MIN_PX_PER_DAY;
+  const width = avail && natural <= avail * 1.3 ? avail : Math.max(avail || minWidth, natural);
   const px = (d: IsoDate) => ((ms(d) - s) / (e - s)) * width;
   const dayPx = width / ((e - s) / DAY);
   const lanes = packLanes(items, (x) => ms(get.start(x)), (x) => ms(get.due(x)) + DAY).map((lane) => {

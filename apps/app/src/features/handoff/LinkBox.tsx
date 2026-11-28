@@ -6,10 +6,11 @@ import { Button, Text } from '@/components/ui';
 import { useApp } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { COPIED_MS, linkBox } from './model/link';
+import { refsLine, useNeedRefs } from './HandoffRefs';
 
 /**
  * The prompt to paste into an agent, with Copy, and a foldable live preview of the shareable
- * context it resolves to (desktop `PromptBox`). A private or invisible need shows only
+ * context it resolves to (desktop `PromptBox`), both ending with the need's references. A private or invisible need shows only
  * 「先公开到项目」.
  */
 export function LinkBox({ projectId, needId }: { projectId: Id; needId: Id }) {
@@ -25,6 +26,7 @@ export function LinkBox({ projectId, needId }: { projectId: Id; needId: Id }) {
     [],
   );
 
+  const refs = useNeedRefs(projectId, needId);
   const box = linkBox(t, live, projectId, needId, locale);
   if (!box) {
     return (
@@ -36,8 +38,12 @@ export function LinkBox({ projectId, needId }: { projectId: Id; needId: Id }) {
     );
   }
 
+  // The need's references go with it: 「参考：[4] 标题，[7] 标题」 under the prompt and the context.
+  const refLine = refsLine(t, refs);
+  const prompt = refLine ? `${box.prompt}\n${refLine}` : box.prompt;
+  const markdown = refLine ? `${box.markdown}\n\n${refLine}` : box.markdown;
   const onCopy = async () => {
-    const ok = await Clipboard.setStringAsync(box.prompt).catch(() => false);
+    const ok = await Clipboard.setStringAsync(prompt).catch(() => false);
     if (!ok) return notify('error', t('lk.copyFailed'));
     setCopied(true);
     if (timer.current) clearTimeout(timer.current);
@@ -53,7 +59,7 @@ export function LinkBox({ projectId, needId }: { projectId: Id; needId: Id }) {
         <Button variant="primary" size="sm" label={copied ? `✓ ${t('cp.copied')}` : t('lk.copy')} onPress={() => void onCopy()} testID="lk-copy" />
       </View>
       <Text size="sm" mono selectable style={styles.prompt} testID="lk-prompt">
-        {box.prompt}
+        {prompt}
       </Text>
       <View style={styles.row}>
         <Pressable accessibilityRole="button" testID="lk-preview" onPress={() => setOpen((o) => !o)}>
@@ -73,7 +79,7 @@ export function LinkBox({ projectId, needId }: { projectId: Id; needId: Id }) {
       </View>
       {open && (
         <Text size="xs" mono selectable style={styles.context} testID="lk-context">
-          {box.markdown}
+          {markdown}
         </Text>
       )}
       <Text size="xs" color="textTertiary">

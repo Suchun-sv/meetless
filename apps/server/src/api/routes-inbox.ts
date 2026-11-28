@@ -25,7 +25,8 @@ export const INBOX_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   'inbox.commit': async ({ p, req, deps }) => inbox(deps).commit(p.userId, reqString(req.materialId, 'materialId'), req),
   'inbox.undo': async ({ p, req, deps }) => inbox(deps).undo(p.userId, reqString(req.materialId, 'materialId')),
   'inbox.undoPreview': async ({ p, req, deps }) => inbox(deps).undoPreview(p.userId, reqString(req.materialId, 'materialId')),
-  'inbox.retry': async ({ p, req, deps }) => inbox(deps).retry(p.userId, reqString(req.materialId, 'materialId')),
+  'inbox.retry': async ({ p, req, deps }) => inbox(deps).retry(p.userId, reqString(req.materialId, 'materialId'), req.as === 'need' ? 'need' : undefined),
+  'inbox.addReference': async ({ p, req, deps }) => inbox(deps).addReference(p.userId, reqString(req.materialId, 'materialId'), req),
   'inbox.remove': async ({ p, req, deps }) => inbox(deps).remove(p.userId, reqString(req.materialId, 'materialId'), mode(req.mode)),
   'inbox.removeMany': async ({ p, req, deps }) => {
     if (!Array.isArray(req.ids) || req.ids.some((x) => typeof x !== 'string')) throw new ApiError('BAD_REQUEST', { field: 'ids' });

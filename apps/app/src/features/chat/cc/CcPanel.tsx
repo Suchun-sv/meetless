@@ -6,7 +6,7 @@ import { useApp } from '@/state';
 import { colors, fontFor, hasCjk, radius, space, tones } from '@/theme';
 import { Markdown } from '../md/Markdown';
 import { Icon } from '../ui/icons';
-import { secondsLeft, toolLine, type CcRow } from './model';
+import { secondsLeft, takeChatDraft, toolLine, type CcRow } from './model';
 import type { CcSession } from './useCcSession';
 
 /**
@@ -142,7 +142,8 @@ export function CcOpening({ onOpen }: { onOpen: () => void }) {
  */
 export function CcInput({ projectId, s, autoFocus }: { projectId: Id; s: CcSession; autoFocus?: boolean }) {
   const { t } = useApp();
-  const [text, setText] = useState('');
+  // A draft handed over (?draft=), else empty.
+  const [text, setText] = useState(() => takeChatDraft(projectId) ?? '');
   const input = useRef<TextInput | null>(null);
   useEffect(() => {
     if (!autoFocus) return;

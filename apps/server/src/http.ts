@@ -15,6 +15,7 @@ import { registerMcp } from './mcp/server';
 import { ccConfigFrom } from './cc/config';
 import { CcManager } from './cc/manager';
 import { InboxManager } from './inbox/manager';
+import { ReferenceManager } from './references/manager';
 import { ocrConfigFrom } from './inbox/ocr';
 import { bearerToken, isAuthFailure, type Principal } from './auth';
 import { OfficeViewer } from './office/onlyoffice';
@@ -125,6 +126,11 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   deps.inbox = inbox;
   void inbox.start(Object.keys(service.current.users)).catch((e: unknown) => cfg.print(`inbox start: ${(e as Error).message}`));
   app.addHook('onClose', async () => inbox.stop());
+  const references = new ReferenceManager(deps);
+  deps.references = references;
+  service.extraBlobAccess = (userId, hash) => references.canReadBlob(userId, hash);
+  references.start();
+  app.addHook('onClose', async () => references.stop());
   const ccCfg = ccConfigFrom(cfg);
   if (ccCfg) {
     const cc = new CcManager(deps, ccCfg);
