@@ -115,11 +115,15 @@ export const API_ROUTES = {
   'context.agentEdit': { method: 'POST', path: '/v1/projects/:projectId/agent-context/:n/text', auth: 'agent', from: ['mcp'] },
   'context.agentRemove': { method: 'DELETE', path: '/v1/projects/:projectId/agent-context/:n', auth: 'agent', from: ['mcp'] },
   'context.agentAdd': { method: 'POST', path: '/v1/projects/:projectId/agent-context', auth: 'agent', from: ['mcp'] },
+  'context.agentBrief': { method: 'GET', path: '/v1/projects/:projectId/agent-brief', auth: 'agent', from: ['mcp'] },
   'context.agentList': { method: 'GET', path: '/v1/projects/:projectId/agent-context', auth: 'agent', from: ['mcp'] },
   'context.agentRead': { method: 'GET', path: '/v1/projects/:projectId/agent-context/:n', auth: 'agent', from: ['mcp'] },
   'context.agentSearch': { method: 'GET', path: '/v1/agent-context-search', auth: 'agent', from: ['mcp'] },
   'inbox.settings': { method: 'GET', path: '/v1/inbox-settings', auth: 'user', from: ['app'] },
   'inbox.setSettings': { method: 'POST', path: '/v1/inbox-settings', auth: 'user', from: ['app'] },
+  'workbench.get': { method: 'GET', path: '/v1/projects/:projectId/workbench', auth: 'user', from: ['app'] },
+  'workbench.set': { method: 'POST', path: '/v1/projects/:projectId/workbench', auth: 'user', from: ['app'] },
+  'workbench.agentSync': { method: 'POST', path: '/v1/projects/:projectId/agent-workbench', auth: 'agent', from: ['mcp'] },
 } as const satisfies Record<ApiName, RouteDef>;
 
 type FromOf<K extends ApiName> = (typeof API_ROUTES)[K]['from'][number];

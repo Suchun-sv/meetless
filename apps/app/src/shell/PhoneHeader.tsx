@@ -19,6 +19,7 @@ const DELETED_PAGE_READY = true;
 
 /** Page titles for the compact header (‹ back + large title). */
 const TITLE: Record<string, MessageKey> = {
+  work: 'wb.title',
   need: 'xp.need',
   inputs: 'nav.inputs',
   stream: 'nav.stream',
@@ -126,6 +127,7 @@ function ProjectHeader({ projectId }: { projectId: Id }) {
   const deletedCount = recentlyDeletedNeeds(live, projectId).length;
   const seg = segmentOf(cur.path);
   const items: MenuItem[] = [
+    { label: t('wb.title'), onPress: () => router.push(`/p/${encodeURIComponent(projectId)}/work` as Href), testID: 'menu-workbench' },
     { label: t('nav.stream'), onPress: () => router.push(routeToHref({ view: 'stream', projectId })), testID: 'menu-stream' },
     { label: t('nav.members'), onPress: () => router.push(routeToHref({ view: 'members', projectId })), testID: 'menu-members' },
     { label: t('nav.rounds'), onPress: () => router.push(routeToHref({ view: 'rounds', projectId })), testID: 'menu-rounds' },

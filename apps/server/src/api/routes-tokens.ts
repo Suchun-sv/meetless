@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { noDots, readableProjectIds } from '@meetless/core';
+import { currentDeadline, noDots, readableProjectIds } from '@meetless/core';
 import type { AgentTokenInfo } from '@meetless/api';
 import { hashSecret, newToken } from '../accounts/secrets';
 import { agentSetup } from '../accounts/setup';
@@ -80,7 +80,8 @@ const projectsList: Handler<'projects.list'> = async ({ p, deps }) => {
   return {
     projects: ids.map((id) => {
       const proj = view.projects[id]!;
-      return { id: proj.id, name: proj.name, sample: proj.sample };
+      const d = currentDeadline(view, id);
+      return { id: proj.id, name: proj.name, sample: proj.sample, ...(proj.archived ? { archived: true } : {}), deadline: d ? { title: d.title, due: d.due } : null };
     }),
   };
 };

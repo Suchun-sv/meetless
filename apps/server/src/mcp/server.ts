@@ -66,12 +66,24 @@ async function runTool(app: FastifyInstance, tool: McpToolName, args: Record<str
  * `remember` or `recall`) and the skill body (front matter stripped) as `instructions`
  * (contract §12.1's "optionally pass the skill body as the MCP server's instructions").
  */
-function mcpServerFor(app: FastifyInstance, fwd: Forward, instructions: string, cc: { projectId: Id; manager: CcManager } | null, readOnly = false): McpServer {
-  const server = new McpServer({ name: 'meetless', version: VERSION }, { instructions });
+function mcpServerFor(
+  app: FastifyInstance,
+  fwd: Forward,
+  instructions: string,
+  cc: { projectId: Id; manager: CcManager } | null,
+  readOnly = false,
+  defaultProject: { id: Id; name: string | null } | null = null,
+): McpServer {
+  // A default project (X-Meetless-Project, ?project=, or a project-scoped token's own): projectId may be left out.
+  const said = defaultProject ? `${instructions}\n\nThis connection's default project is ${defaultProject.name ? `「${defaultProject.name}」 ` : ''}(${defaultProject.id}): leave projectId out and the tools use it.` : instructions;
+  const server = new McpServer({ name: 'meetless', version: VERSION }, { instructions: said });
   // A read-only token (the inbox's analysis) gets the reading tools only, plus the list of its projects.
   for (const tool of MCP_TOOLS.filter((t) => !readOnly || !MCP_WRITE_TOOLS.has(t))) {
-    server.registerTool(tool, { description: TOOL_DESCRIPTION[tool], inputSchema: TOOL_INPUT[tool] }, (args: Record<string, unknown>) =>
-      runTool(app, tool, args, fwd),
+    const shape = TOOL_INPUT[tool];
+    const inputSchema =
+      defaultProject && 'projectId' in shape ? { ...shape, projectId: z.string().optional().describe(`Defaults to this connection's project ${defaultProject.id}.`) } : shape;
+    server.registerTool(tool, { description: TOOL_DESCRIPTION[tool], inputSchema }, (args: Record<string, unknown>) =>
+      runTool(app, tool, defaultProject && 'projectId' in shape && (args.projectId === undefined || args.projectId === '') && args.link === undefined ? { ...args, projectId: defaultProject.id } : args, fwd),
     );
   }
   if (readOnly) {
@@ -132,7 +144,10 @@ export function registerMcp(app: FastifyInstance, deps: ApiDeps): void {
       const fwd: Forward = { authorization: req.headers.authorization ?? '', client: firstHeader(req.headers[CLIENT_HEADER]), ip: req.ip };
       const p = principals.get(req);
       const scope = p?.projectId;
-      const server = mcpServerFor(app, fwd, instructions, scope && deps.cc ? { projectId: scope, manager: deps.cc } : null, p?.readOnly === true);
+      const asked = firstHeader(req.headers['x-meetless-project']) ?? (typeof (req.query as Record<string, unknown> | undefined)?.project === 'string' ? String((req.query as Record<string, unknown>).project) : null);
+      const pid = scope ?? (asked && asked.trim() ? asked.trim().slice(0, 100) : null);
+      const def = pid ? { id: pid, name: deps.service.current.projects[pid]?.name ?? null } : null;
+      const server = mcpServerFor(app, fwd, instructions, scope && deps.cc ? { projectId: scope, manager: deps.cc } : null, p?.readOnly === true, def);
       const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       reply.hijack();
       let closed = false;

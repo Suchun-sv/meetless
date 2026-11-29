@@ -1489,5 +1489,21 @@
   "lnv.ctx.sec.background": "背景",
   "lnv.ctx.sec.constraints": "约束",
   "lnv.ctx.sec.decisions": "关键决定",
-  "lnv.ctx.sec.status": "当前状态"
+  "lnv.ctx.sec.status": "当前状态",
+  "wb.title": "工作台",
+  "wb.toggle": "工作台",
+  "wb.empty": "这个项目的工作台还是空的",
+  "wb.emptyHint": "在 Paseo 里把 workspace 绑定到这个项目，Paseo 会自动出现在这里；也可以手动添加任意网页（代码、Notion、Overleaf…）。",
+  "wb.add": "添加页面",
+  "wb.reload": "重新加载",
+  "wb.openOut": "在浏览器打开",
+  "wb.close": "收起工作台",
+  "wb.label": "名称（可不填）",
+  "wb.url": "地址",
+  "wb.remove": "删除",
+  "wb.managed": "自动",
+  "wb.managedNote": "来自 Paseo 插件，自动更新",
+  "wb.badUrl": "请输入 http:// 或 https:// 开头的地址",
+  "wb.loadFail": "加载失败",
+  "wb.loadFailHint": "如果是 tailnet 地址，先确认 Tailscale 已连接。"
 }

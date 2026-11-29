@@ -29,11 +29,13 @@ import { runSmokeChecks } from './smoke-checks';
 const SMOKE = process.env.MEETLESS_SMOKE === '1';
 const INACTIVE = process.env.MEETLESS_LAUNCH_INACTIVE === '1';
 
+/** The 工作台 webviews' session: persistent, kept apart from the renderer's. */
+const WORK_PARTITION = 'persist:meetless-work';
 /** The Expo renderer's origin (a privileged scheme served from dist/renderer, see runApp). */
 const APP_ORIGIN = 'app://meetless';
 /** The renderer's CSP, as in the legacy renderer's index.html (vite.config.ts) and scripts/build-renderer.mjs. */
 const RENDERER_CSP =
-  "default-src 'self'; script-src 'self' http://127.0.0.1:55435; frame-src 'self' http://127.0.0.1:55435; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
+  "default-src 'self'; script-src 'self' http://127.0.0.1:55435; frame-src 'self' http://127.0.0.1:55435 https:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -229,6 +231,8 @@ function runApp(): void {
         nodeIntegration: false,
         sandbox: true,
         webSecurity: true,
+        // 工作台 (apps/app features/workbench): Paseo, code-server and pages in <webview>s, guarded below.
+        webviewTag: true,
       },
     });
     if (INACTIVE) {
@@ -247,6 +251,31 @@ function runApp(): void {
     });
     win.webContents.on('will-navigate', (e, url) => {
       if (!ownPage(url)) e.preventDefault();
+    });
+    // 工作台 webviews: only http(s) pages, only in the workbench's own persistent partition (apart from
+    // the renderer's session and bridge), no preload, no node, sandboxed.
+    win.webContents.on('will-attach-webview', (e, prefs, params) => {
+      delete (prefs as { preload?: string }).preload;
+      prefs.nodeIntegration = false;
+      prefs.nodeIntegrationInSubFrames = false;
+      prefs.contextIsolation = true;
+      prefs.sandbox = true;
+      prefs.webSecurity = true;
+      const src = params.src ?? '';
+      if (params.partition !== WORK_PARTITION || !isWebUrl(src)) {
+        log('blocked webview', { scheme: src.split(':', 1)[0]?.slice(0, 20) ?? '' });
+        e.preventDefault();
+      }
+    });
+    // Links a workbench page opens in a new window go to the system browser (http(s) only).
+    win.webContents.on('did-attach-webview', (_e, guest) => {
+      guest.setWindowOpenHandler(({ url }) => {
+        if (isWebUrl(url)) void shell.openExternal(url);
+        return { action: 'deny' };
+      });
+      guest.on('will-navigate', (ev, url) => {
+        if (!isWebUrl(url)) ev.preventDefault();
+      });
     });
     // OnlyOffice viewer (U3): sub-frames may load only the DocumentServer origin, about:blank, or the
     // Expo renderer's own host page for it (apps/app/public/office-frame.html, which has no bridge).

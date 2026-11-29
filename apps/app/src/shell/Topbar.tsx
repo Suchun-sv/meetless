@@ -7,6 +7,7 @@ import { colors, layout, radius, space, useLayout } from '@/theme';
 import { AvatarStack, Text } from '@/components/ui';
 import { routeToHref, useApp } from '@/state';
 import { useCurrent } from './useCurrent';
+import { workbenchUi, useWorkbenchUi } from '@/features/workbench/model';
 
 /** The view title for the first path segment (project sections and global pages). */
 const TITLE: Record<string, MessageKey> = {
@@ -30,6 +31,7 @@ const TITLE: Record<string, MessageKey> = {
   agents: 'nav.agents',
   reminders: 'xp.reminders',
   projects: 'nav.newProject',
+  work: 'wb.title',
 };
 
 /**
@@ -43,6 +45,7 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
   const { phone } = useLayout();
   const cur = useCurrent();
   const model = topbarModel(live, me, cur.route, today);
+  const wb = useWorkbenchUi();
   const pid = model.projectId;
   const titleKey = TITLE[cur.section];
   const state = snapshot.status.state;
@@ -78,6 +81,13 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
             {!phone ? (
               <Pressable testID="top-members" accessibilityLabel={t('top.members')} onPress={() => router.navigate(routeToHref({ view: 'members', projectId: pid }))}>
                 <AvatarStack userIds={model.memberIds} />
+              </Pressable>
+            ) : null}
+            {!phone ? (
+              <Pressable testID="topbar-workbench" accessibilityRole="button" accessibilityLabel="⌘J" onPress={workbenchUi.toggle} style={[styles.ask, wb.open && styles.wbOn]}>
+                <Text size="sm" weight="medium" tight color={wb.open ? 'text' : 'textSecondary'}>
+                  {t('wb.toggle')}
+                </Text>
               </Pressable>
             ) : null}
             <Pressable
@@ -144,6 +154,7 @@ const styles = StyleSheet.create({
   menu: { minHeight: layout.touchMin, justifyContent: 'center', paddingRight: space[1] },
   crumb: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[2], minWidth: 0 },
   ask: { borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: space[3], minHeight: 30, justifyContent: 'center' },
+  wbOn: { backgroundColor: colors.selected, borderColor: colors.borderStrong },
   askHas: { backgroundColor: colors.warningBg, borderColor: colors.warningBg },
   strip: { flexDirection: 'row', flexWrap: 'wrap', gap: space[3], paddingHorizontal: space[4], paddingVertical: space[1], borderBottomWidth: 1, borderBottomColor: colors.border },
   rejected: { flexDirection: 'row', gap: space[2], alignItems: 'center' },

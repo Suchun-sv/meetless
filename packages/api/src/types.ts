@@ -68,6 +68,10 @@ export interface NeedSummary {
   title: string;
   status: NeedStatus;
   round: number | null;
+  /** Its deadline's title and due date (a period: span true). */
+  roundTitle?: string | null;
+  deadline?: IsoDate | null;
+  span?: boolean;
   owner: string | null;
   version: number;
   link: string;
@@ -141,7 +145,9 @@ export interface ApiSpec {
     req: { projectId: Id; code: string; locale?: 'zh-CN' | 'en' };
     res: NeedContext & { recordedFetch: boolean };
   };
-  'projects.list': { req: Record<string, never>; res: { projects: { id: Id; name: string; sample: boolean }[] } };
+  'projects.list': { req: Record<string, never>; res: { projects: { id: Id; name: string; sample: boolean; archived?: boolean; deadline?: { title: string; due: IsoDate } | null }[] } };
+  /** The brief [0] for agents (the same shape as context.brief). */
+  'context.agentBrief': { req: { projectId: Id }; res: ContextBrief };
   'needs.list': {
     req: { projectId: Id; kind?: NeedKind; status?: NeedStatus; round?: 'current' | number };
     res: { needs: NeedSummary[] };
@@ -287,6 +293,29 @@ export interface ApiSpec {
   'context.agentSearch': { req: { q: string; projectId?: Id; limit?: number }; res: { hits: ContextHit[] } };
   'inbox.settings': { req: Record<string, never>; res: InboxSettings };
   'inbox.setSettings': { req: { analyzer: InboxAnalyzer }; res: InboxSettings };
+  /** 工作台: the caller's own links for a project (Paseo, code, any page), private to them. */
+  'workbench.get': { req: { projectId: Id }; res: Workbench };
+  /** Replaces the caller's own (unmanaged) links; managed ones are kept. */
+  'workbench.set': { req: { projectId: Id; links: WorkLinkInput[] }; res: Workbench };
+  /** The Paseo plugin (an agent token): replaces the managed links it keeps for the project. */
+  'workbench.agentSync': { req: { projectId: Id; links: WorkLinkInput[] }; res: Workbench };
+}
+
+/** 工作台 tabs: `paseo` a Paseo workspace, `code` a code-server folder, `web` any page. */
+export type WorkLinkKind = 'paseo' | 'code' | 'web';
+export interface WorkLinkInput {
+  kind: WorkLinkKind;
+  label: string;
+  url: string;
+}
+export interface WorkLink extends WorkLinkInput {
+  id: string;
+  /** Kept by the Paseo plugin (replaced on each sync, not editable). */
+  managed: boolean;
+}
+export interface Workbench {
+  links: WorkLink[];
+  managedAt: IsoTime | null;
 }
 
 export type InboxRemoveMode = 'hide' | 'undo';

@@ -49,6 +49,7 @@ export const NAMESPACE_OWNERS: Readonly<Record<string, Owner>> = {
   set: 'base',
   ref: 'base',
   ctx: 'base',
+  wb: 'base',
   // S (server) — new; only if the server needs user-visible text
   srv: 'S',
   // U1 (shell and dashboards)

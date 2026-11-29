@@ -1,0 +1,68 @@
+import { createHash, randomUUID } from 'node:crypto';
+import type { ApiName, WorkLink, WorkLinkInput, Workbench } from '@meetless/api';
+import type { Id } from '@meetless/core';
+import { ApiError, type ApiDeps, type Handler } from './frame';
+import { reqString } from './fields';
+
+/**
+ * 工作台 (design 2026-11-29, from Gleeok's project workspace): per user and project, the pages that
+ * open next to the project (Paseo workspace, code-server, any https page). Private to the user, kept
+ * in their settings doc under `workbench[projectId]`; not events. `managed` links come from the Paseo
+ * plugin and are replaced whole on each sync; the user's own links are replaced whole on save.
+ */
+interface Stored {
+  own?: WorkLink[];
+  managed?: WorkLink[];
+  managedAt?: string;
+}
+
+const KINDS = new Set(['paseo', 'code', 'web']);
+const MAX_LINKS = 20;
+
+function clean(raw: unknown, managed: boolean, field: string): WorkLink[] {
+  if (!Array.isArray(raw)) throw new ApiError('BAD_REQUEST', { field });
+  if (raw.length > MAX_LINKS) throw new ApiError('TOO_LARGE', { field });
+  return raw.map((x, i) => {
+    const l = (x ?? {}) as Partial<WorkLinkInput & { id: unknown }>;
+    const kind = typeof l.kind === 'string' && KINDS.has(l.kind) ? (l.kind as WorkLinkInput['kind']) : 'web';
+    const url = typeof l.url === 'string' ? l.url.trim() : '';
+    let u: URL;
+    try {
+      u = new URL(url);
+    } catch {
+      throw new ApiError('BAD_REQUEST', { field: `${field}[${i}].url` });
+    }
+    if ((u.protocol !== 'https:' && u.protocol !== 'http:') || url.length > 2000) throw new ApiError('BAD_REQUEST', { field: `${field}[${i}].url` });
+    const label = (typeof l.label === 'string' ? l.label.trim() : '').slice(0, 60) || u.host;
+    // Managed links are rebuilt on every sync: an id from the address keeps open tabs from reloading.
+    const id = managed
+      ? `wm-${createHash('sha1').update(u.href).digest('hex').slice(0, 10)}`
+      : typeof l.id === 'string' && /^[\w-]{1,64}$/.test(l.id)
+        ? l.id
+        : `wl-${randomUUID().slice(0, 8)}`;
+    return { id, kind, label, url: u.href, managed };
+  });
+}
+
+async function load(deps: ApiDeps, userId: Id, projectId: Id): Promise<{ doc: Record<string, unknown>; all: Record<string, Stored>; cur: Stored }> {
+  if (!deps.service.readable(userId).has(projectId)) throw new ApiError('NOT_A_MEMBER');
+  const doc = (await deps.accounts.userSettings(userId)) ?? {};
+  const all = (doc.workbench && typeof doc.workbench === 'object' ? doc.workbench : {}) as Record<string, Stored>;
+  return { doc, all, cur: all[projectId] ?? {} };
+}
+
+const view = (s: Stored): Workbench => ({ links: [...(s.managed ?? []), ...(s.own ?? [])], managedAt: s.managedAt ?? null });
+
+async function save(deps: ApiDeps, userId: Id, projectId: Id, patch: Partial<Stored>): Promise<Workbench> {
+  const { doc, all, cur } = await load(deps, userId, projectId);
+  const next = { ...cur, ...patch };
+  await deps.accounts.putUserSettings(userId, { ...doc, workbench: { ...all, [projectId]: next } });
+  return view(next);
+}
+
+export const WORKBENCH_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
+  'workbench.get': async ({ p, req, deps }) => view((await load(deps, p.userId, reqString(req.projectId, 'projectId'))).cur),
+  'workbench.set': async ({ p, req, deps }) => save(deps, p.userId, reqString(req.projectId, 'projectId'), { own: clean(req.links, false, 'links') }),
+  'workbench.agentSync': async ({ p, req, deps }) =>
+    save(deps, p.userId, reqString(req.projectId, 'projectId'), { managed: clean(req.links, true, 'links'), managedAt: new Date().toISOString() }),
+};

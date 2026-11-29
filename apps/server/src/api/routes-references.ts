@@ -24,6 +24,7 @@ export const REFERENCE_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
     refs(deps).versions(p.userId, reqString(req.projectId, 'projectId'), reqString(req.referenceId, 'referenceId'), req.by === 'me' || req.by === 'agent' ? req.by : 'all'),
   'context.diff': async ({ p, req, deps }) =>
     refs(deps).diff(p.userId, reqString(req.projectId, 'projectId'), reqString(req.referenceId, 'referenceId'), optInt(req.from, 'from'), optInt(req.to, 'to')),
+  'context.agentBrief': async ({ p, req, deps }) => refs(deps).briefView(p.userId, reqString(req.projectId, 'projectId')),
   'context.brief': async ({ p, req, deps }) => refs(deps).briefView(p.userId, reqString(req.projectId, 'projectId')),
   'context.briefUpdate': async ({ p, req, deps }) => refs(deps).briefUpdate(p.userId, reqString(req.projectId, 'projectId'), req),
   'context.markSeen': async ({ p, req, deps }) => refs(deps).markSeen(p.userId, reqString(req.projectId, 'projectId'), reqString(req.referenceId, 'referenceId')),

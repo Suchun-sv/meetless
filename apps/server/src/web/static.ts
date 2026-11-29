@@ -14,7 +14,7 @@ import type { ServerConfig } from '../server';
 export function webCsp(host: string): string {
   return (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; " +
-    `font-src 'self'; connect-src 'self' wss://${host} ws://${host}; frame-src 'self'; worker-src 'self' blob:; ` +
+    `font-src 'self'; connect-src 'self' wss://${host} ws://${host}; frame-src 'self' https:; worker-src 'self' blob:; ` +
     "object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   );
 }

@@ -1489,5 +1489,21 @@
   "lnv.ctx.sec.background": "background",
   "lnv.ctx.sec.constraints": "constraints",
   "lnv.ctx.sec.decisions": "key decisions",
-  "lnv.ctx.sec.status": "current state"
+  "lnv.ctx.sec.status": "current state",
+  "wb.title": "Workbench",
+  "wb.toggle": "Workbench",
+  "wb.empty": "This project's workbench is empty",
+  "wb.emptyHint": "Bind a Paseo workspace to this project and it shows up here; or add any page (code, Notion, Overleaf…).",
+  "wb.add": "Add page",
+  "wb.reload": "Reload",
+  "wb.openOut": "Open in browser",
+  "wb.close": "Hide workbench",
+  "wb.label": "Name (optional)",
+  "wb.url": "Address",
+  "wb.remove": "Remove",
+  "wb.managed": "Auto",
+  "wb.managedNote": "From the Paseo plugin, kept up to date",
+  "wb.badUrl": "Enter an address starting with http:// or https://",
+  "wb.loadFail": "Failed to load",
+  "wb.loadFailHint": "For a tailnet address, check that Tailscale is connected."
 }
