@@ -70,8 +70,8 @@ const singleUrl = (t: string | null | undefined): string | null => {
 };
 const GITHUB_REPO = /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?(?:\.git)?\/?$/;
 const REFERENCE_PROMPT = `You decide whether a piece of material dropped into a requirements inbox is mainly reference material to consult (a paper, documentation, a spec or background notes, a link, a code repo) or work to do (requirements, tasks, requests, deadlines).
-Answer JSON: {"nature":"need"|"reference","title":"<short title>","purpose":"<what it is for in the project, Simplified Chinese, at most 30 characters>","needs":[{"code":"<need code from the list>","reason":"<short Chinese reason>"}]}
-needs: at most 5 existing needs of the project it helps with, only codes from the list. For "need", title, purpose and needs may be empty. No dot symbols.`;
+Answer JSON: {"nature":"need"|"context","title":"<short title>","purpose":"<what it is for in the project, Simplified Chinese, at most 30 characters>","needs":[{"code":"<need code from the list>","reason":"<short Chinese reason>"}]}
+needs: at most 5 existing needs of the project it helps with, only codes from the list. "context" means material to consult. For "need", title, purpose and needs may be empty. No dot symbols.`;
 
 const POLL_MS = 20_000;
 const UNDO_MS = 7 * 24 * 3600_000;
@@ -315,7 +315,7 @@ export class InboxManager {
       ...(m.committed
         ? { committed: { projectIds: m.committed.projectIds, count: m.committed.created + m.committed.merged + m.committed.changedDue + (m.committed.revised ?? 0), ...(m.committed.reference ? { reference: m.committed.reference } : {}) } }
         : {}),
-      ...(m.nature === 'reference' ? { nature: 'reference' as const } : {}),
+      ...(m.nature === 'context' || m.nature === 'reference' ? { nature: 'context' as const } : {}),
       ...(m.error ? { error: m.error } : {}),
       ...(m.routing?.candidates.length ? { suggestions: m.routing.candidates.slice(0, 3).map((c) => ({ projectId: c.projectId, reason: c.reason })) } : {}),
     };
@@ -569,7 +569,7 @@ export class InboxManager {
         const routed = await routeItems(ai, view, userId, { title: m.title, summary: m.summary, due: null }, [pseudo]);
         m.routing = routed.routing;
         await this.classifyByModel(userId, doc, text);
-        if (m.nature === 'reference') {
+        if (m.nature === 'context') {
           m.stage = 'done';
           m.status = 'ready';
           m.progress = null;
@@ -604,7 +604,7 @@ export class InboxManager {
   private async classifyByModel(userId: Id, doc: Doc, text: string): Promise<void> {
     const ai = this.deps.ai;
     if (doc.asNeed) return this.classify(userId, doc, text, { nature: 'need' });
-    if (!ai?.enabled) return this.classify(userId, doc, text, { nature: singleUrl(text) ? 'reference' : 'need' });
+    if (!ai?.enabled) return this.classify(userId, doc, text, { nature: singleUrl(text) ? 'context' : 'need' });
     const view = this.deps.service.view(userId);
     const pid = doc.material.routing?.candidates[0]?.projectId;
     const needs = pid
@@ -621,7 +621,7 @@ export class InboxManager {
     } catch {
       j = {};
     }
-    const nature = singleUrl(text) && !doc.material.items.length ? 'reference' : j.nature;
+    const nature = singleUrl(text) && !doc.material.items.length ? 'context' : j.nature;
     this.classify(userId, doc, text, { nature, reference: { title: j.title, purpose: j.purpose, needs: j.needs } });
   }
 
@@ -631,7 +631,7 @@ export class InboxManager {
     delete m.nature;
     delete m.reference;
     const url = singleUrl(text);
-    const isRef = !doc.asNeed && (said.nature === 'reference' || (url !== null && !m.items.length));
+    const isRef = !doc.asNeed && (said.nature === 'context' || said.nature === 'reference' || (url !== null && !m.items.length));
     if (!isRef) {
       if (said.nature === 'need') m.nature = 'need';
       return;
@@ -646,7 +646,7 @@ export class InboxManager {
       const reason = typeof x === 'object' && x ? s((x as Record<string, unknown>).reason) : null;
       return n ? [{ needId: n.id, ...(reason ? { reason: clip(reason, 60) } : {}) }] : [];
     });
-    m.nature = 'reference';
+    m.nature = 'context';
     m.reference = {
       kind: url ? (GITHUB_REPO.test(url) ? 'repo' : 'link') : 'doc',
       title: clip(s(r.title) ?? (url ?? m.title), 120),
@@ -863,7 +863,7 @@ export class InboxManager {
       answers.push({ id, projectId: r.projectId, duplicateOf: r.duplicateOf, revises: r.revises, dueConflict: r.dueConflict });
     }
     m.summary = str(j.summary) ? clip(str(j.summary)!, 120) : null;
-    if (!items.length && j.nature === 'reference' && !doc.asNeed) {
+    if (!items.length && (j.nature === 'context' || j.nature === 'reference') && !doc.asNeed) {
       // Something to keep, not to do: routed by its candidates alone.
       const readable = this.deps.service.readable(userId);
       const cands = (Array.isArray(j.candidates) ? (j.candidates as Record<string, unknown>[]) : [])

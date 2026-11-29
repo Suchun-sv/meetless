@@ -21,7 +21,7 @@ export type Reference = Omit<ApiReference, 'repo'> & {
 };
 export type DeletedReference = Reference & { deletedAt: string; purgeAt: string };
 /** references.get: the reference plus a doc's extracted text, a repo's README summary and top-level tree. */
-export type ReferenceDetail = Reference & { text?: string; readme?: string; tree?: { name: string; dir: boolean }[] };
+export type ReferenceDetail = Reference & { text?: string; note?: string; readme?: string; tree?: { name: string; dir: boolean }[] };
 /** A repo under ~/github offered by the add sheet. */
 export interface LocalRepo {
   path: string;

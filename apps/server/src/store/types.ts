@@ -155,6 +155,23 @@ export interface ReferenceRow {
   doc: unknown;
 }
 
+/** One write to a context item (上下文): its text, 整理版 or details; `after` is that part's whole text once written. */
+export interface ContextVersionRow {
+  id: string;
+  refId: string;
+  projectId: Id;
+  seq: number;
+  at: IsoTime;
+  userId: Id;
+  /** The agent's client name when an agent wrote it (MCP); null for a person in the app. */
+  agent: string | null;
+  part: 'text' | 'note' | 'meta';
+  action: 'add' | 'edit' | 'update' | 'remove' | 'restore' | 'revert';
+  after: string | null;
+  diff: string | null;
+  meta: unknown;
+}
+
 /** One MCP call, logged for the agent activity view. */
 export type AgentCallRow = AgentCall & { userId: Id };
 
@@ -203,6 +220,12 @@ export interface AccountStore {
   referencesOf(projectId: Id): Promise<ReferenceRow[]>;
   putReference(r: ReferenceRow): Promise<void>;
   deleteReference(id: string): Promise<void>;
+  putContextVersion(r: ContextVersionRow): Promise<void>;
+  contextVersion(id: string): Promise<ContextVersionRow | null>;
+  /** An item's versions, newest first. */
+  contextVersions(refId: string): Promise<ContextVersionRow[]>;
+  /** A project's versions, newest first, older than `before` when given. */
+  contextActivity(projectId: Id, limit: number, before?: IsoTime): Promise<ContextVersionRow[]>;
   /** Per-user server-side settings (the inbox analyzer, its token), as JSON. */
   userSettings(userId: Id): Promise<Record<string, unknown> | null>;
   putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void>;

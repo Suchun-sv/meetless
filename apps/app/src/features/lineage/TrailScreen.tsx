@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { useIsFocused, useLocalSearchParams, useRouter, type Href } from 'expo-router';
 import type { Id } from '@meetless/core';
@@ -8,6 +8,8 @@ import { colors, radius, space, useLayout } from '@/theme';
 import { useOpenTarget } from '../chat/ui/nav';
 import { Icon } from '../chat/ui/icons';
 import { LineageScreen } from './LineageScreen';
+import { CtxScene } from './CtxScene';
+import { useCtxActivity, type CtxActivity } from './model/ctxActivity';
 import { trailScenes, type TrailScene } from './model/trail';
 import { NeedTrailSheet } from './NeedTrail';
 
@@ -77,20 +79,78 @@ function Scene({ s, last }: { s: TrailScene; last: boolean }) {
   );
 }
 
-/** 06 项目›脉络 on phones: the project's scenes, newest first. Inputs live here now; their raw text opens from a scene. */
+/** The local day of an ISO time, comparable with a scene's date. */
+const dayOf = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+/**
+ * 06 项目›脉络 on phones: the project's scenes, newest first, with the 上下文 edits (C8) merged in by
+ * day (an edit before the day's scenes, which carry no time). Inputs live here now; their raw text
+ * opens from a scene. A 撤销这次修改 leaves a toast that can take it back.
+ */
 export function TrailList({ projectId }: { projectId: Id }) {
   const { t, live } = useApp();
+  const ctx = useCtxActivity(projectId);
+  const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => setToast(null), 6000);
+    return () => clearTimeout(id);
+  }, [toast]);
   const scenes = trailScenes(t, live, projectId);
+  type Row = { key: string; day: string; at: string; scene?: TrailScene; ctx?: CtxActivity };
+  const rows: Row[] = [
+    ...scenes.map((s) => ({ key: s.key, day: s.date ?? '9999', at: '', scene: s })),
+    ...ctx.items.map((a) => ({ key: `ctx:${a.id}`, day: dayOf(a.at), at: a.at, ctx: a })),
+  ];
+  // Newest day first; within a day the edits (by time) come before the day's scenes (kept in order).
+  rows.sort((a, b) => b.day.localeCompare(a.day) || (a.ctx ? 0 : 1) - (b.ctx ? 0 : 1) || b.at.localeCompare(a.at));
+  const reverted = (a: CtxActivity, v: string) => {
+    ctx.reload();
+    setToast({
+      text: t('lnv.ctx.done', { n: a.n }),
+      undo: () => void ctx.client.revert(v).then(ctx.reload, () => undefined),
+    });
+  };
   return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content} testID="trail">
-      {scenes.length === 0 ? (
-        <Text size="sm" color="textSecondary">
-          {t('lnv.trailNone')}
-        </Text>
-      ) : (
-        scenes.map((s, i) => <Scene key={s.key} s={s} last={i === scenes.length - 1} />)
+    <View style={styles.root}>
+      <ScrollView style={styles.root} contentContainerStyle={styles.content} testID="trail">
+        {rows.length === 0 ? (
+          <Text size="sm" color="textSecondary">
+            {t('lnv.trailNone')}
+          </Text>
+        ) : (
+          rows.map((r, i) =>
+            r.ctx ? (
+              <CtxScene key={r.key} projectId={projectId} a={r.ctx} last={i === rows.length - 1} client={ctx.client} onReverted={reverted} />
+            ) : (
+              <Scene key={r.key} s={r.scene!} last={i === rows.length - 1} />
+            ),
+          )
+        )}
+      </ScrollView>
+      {toast && (
+        <View style={styles.toast} testID="trail-toast">
+          <Text size="md" color="textInverse" style={styles.grow}>
+            {toast.text}
+          </Text>
+          <Pressable
+            onPress={() => {
+              toast.undo();
+              setToast(null);
+            }}
+            hitSlop={8}
+            testID="trail-toast-undo"
+          >
+            <Text size="md" weight="semibold" color="textInverse">
+              {t('lnv.ctx.undo')}
+            </Text>
+          </Pressable>
+        </View>
       )}
-    </ScrollView>
+    </View>
   );
 }
 
@@ -150,4 +210,5 @@ const styles = StyleSheet.create({
   ref: { marginTop: space[2] },
   outs: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space[4], rowGap: 2, marginTop: 6 },
   out: { flexDirection: 'row', alignItems: 'baseline', gap: 6 },
+  toast: { position: 'absolute', left: space[3], right: space[3], bottom: space[3], flexDirection: 'row', alignItems: 'center', gap: space[3], backgroundColor: colors.text, borderRadius: 14, paddingHorizontal: space[4], paddingVertical: space[3] + 2 },
 });

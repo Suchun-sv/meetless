@@ -10,6 +10,13 @@ export const MCP_TOOLS = [
   'propose_need',
   'set_verdict',
   'add_reference',
+  'list_context',
+  'read_context',
+  'search_context',
+  'add_context',
+  'update_context',
+  'edit_context_text',
+  'remove_context',
 ] as const;
 
 export type McpToolName = (typeof MCP_TOOLS)[number];
@@ -19,6 +26,10 @@ export const MCP_WRITE_TOOLS: ReadonlySet<McpToolName> = new Set<McpToolName>([
   'propose_need',
   'set_verdict',
   'add_reference',
+  'add_context',
+  'update_context',
+  'edit_context_text',
+  'remove_context',
 ]);
 
 export const MCP_TOOL_ROUTE: { [K in McpToolName]: ApiName } = {
@@ -30,6 +41,13 @@ export const MCP_TOOL_ROUTE: { [K in McpToolName]: ApiName } = {
   propose_need: 'needs.propose',
   set_verdict: 'needs.verdict',
   add_reference: 'references.agentAdd',
+  list_context: 'context.agentList',
+  read_context: 'context.agentRead',
+  search_context: 'context.agentSearch',
+  add_context: 'context.agentAdd',
+  update_context: 'context.agentUpdate',
+  edit_context_text: 'context.agentEdit',
+  remove_context: 'context.agentRemove',
 } as const;
 
 export type NeedRef = { link: string } | { projectId: Id; code: string };
@@ -46,6 +64,13 @@ export interface McpToolSpec {
     out: ApiResponse<'needs.verdict'>;
   };
   add_reference: { in: ApiRequest<'references.agentAdd'>; out: ApiResponse<'references.agentAdd'> };
+  list_context: { in: ApiRequest<'context.agentList'>; out: ApiResponse<'context.agentList'> };
+  read_context: { in: ApiRequest<'context.agentRead'>; out: ApiResponse<'context.agentRead'> };
+  search_context: { in: ApiRequest<'context.agentSearch'>; out: ApiResponse<'context.agentSearch'> };
+  add_context: { in: ApiRequest<'context.agentAdd'>; out: ApiResponse<'context.agentAdd'> };
+  update_context: { in: ApiRequest<'context.agentUpdate'>; out: ApiResponse<'context.agentUpdate'> };
+  edit_context_text: { in: ApiRequest<'context.agentEdit'>; out: ApiResponse<'context.agentEdit'> };
+  remove_context: { in: ApiRequest<'context.agentRemove'>; out: ApiResponse<'context.agentRemove'> };
 }
 
 /**

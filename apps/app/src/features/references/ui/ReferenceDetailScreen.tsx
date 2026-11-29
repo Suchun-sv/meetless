@@ -3,7 +3,7 @@ import { useRouter, type Href } from 'expo-router';
 import { noDots, type Id } from '@meetless/core';
 import type { MessageKey } from '@meetless/i18n';
 import { ST_TONE } from '@renderer/ui/tone';
-import { Button, Text } from '@/components/ui';
+import { Text } from '@/components/ui';
 import { useHeaderActions } from '@/shell/chrome';
 import { useApp, useGo, useProjectId } from '@/state';
 import { colors, layout, space, tones, useLayout } from '@/theme';
@@ -15,6 +15,9 @@ import { ago, metaParts } from '../model/view';
 import { useOpenReference } from './actions';
 import { ReadOnlyBadge, SeqLabel } from './bits';
 import { useReferenceMenu } from './ReferencesScreen';
+import { BriefScreen } from './BriefScreen';
+import { DiffScreen, HistoryScreen } from './HistoryScreens';
+import { ReadingScreen } from './ReadingScreen';
 
 /** The project's Claude Code chat with a draft in the input (A3: `/p/:pid/chat?mode=cc&draft=`). */
 function ccChatPath(projectId: Id, draft: string): string {
@@ -26,7 +29,21 @@ function ccChatPath(projectId: Id, draft: string): string {
  * the linked needs with their status, then a doc's preview, a link's address, or a repo's branch and
  * latest commit, 「在 Claude Code 里只读打开」, README and top-level tree. ⋯ in the header.
  */
-export function ReferenceDetailScreen({ referenceId }: { referenceId: string }) {
+export function ReferenceDetailScreen({ referenceId, history, diff, from }: { referenceId: string; history?: boolean; diff?: number; from?: number }) {
+  const projectIdForBrief = useProjectId();
+  if (referenceId === 'brief' && !history && diff == null) return <BriefScreen projectId={projectIdForBrief} />;
+  if (history) return <HistoryForRef projectId={projectIdForBrief} referenceId={referenceId} />;
+  if (diff != null) return <DiffScreen projectId={projectIdForBrief} referenceId={referenceId} to={diff} from={from} />;
+  return <ReferenceDetailBody referenceId={referenceId} />;
+}
+
+function HistoryForRef({ projectId, referenceId }: { projectId: Id; referenceId: string }) {
+  const { t } = useApp();
+  const { data } = useReference(projectId, referenceId === 'brief' ? '' : referenceId);
+  return <HistoryScreen projectId={projectId} referenceId={referenceId} title={referenceId === 'brief' ? t('ctx.brief' as MessageKey) : (data?.title ?? '')} />;
+}
+
+function ReferenceDetailBody({ referenceId }: { referenceId: string }) {
   const { t, fmtDay, errorText, today } = useApp();
   const projectId = useProjectId();
   const go = useGo();
@@ -34,7 +51,7 @@ export function ReferenceDetailScreen({ referenceId }: { referenceId: string }) 
   const { phone } = useLayout();
   const { data: r, error } = useReference(projectId, referenceId);
   const open = useOpenReference();
-  const menu = useReferenceMenu(projectId, () => go({ view: 'references', projectId }, { replace: true }));
+  const menu = useReferenceMenu(projectId, () => go({ view: 'references', projectId }, { replace: true }), (x) => (x.kind === 'doc' ? [{ label: t('ctx.history' as MessageKey), testID: 'ctx-m-history', onPress: () => router.push(`/p/${encodeURIComponent(projectId)}/references/${encodeURIComponent(x.id)}?history=1` as Href) }] : []));
   useHeaderActions(r ? [{ icon: 'more', label: t('ref.more'), testID: 'ref-detail-more', onPress: () => menu.openMenu(r) }] : []);
 
   if (error) {
@@ -47,6 +64,13 @@ export function ReferenceDetailScreen({ referenceId }: { referenceId: string }) 
     );
   }
   if (!r) return <View style={st.root} />;
+  if (r.kind === 'doc')
+    return (
+      <>
+        <ReadingScreen r={r} projectId={projectId} menu={menu} />
+        {menu.ui}
+      </>
+    );
 
   const repo = r.repo;
   const topTree = (r.tree ?? []).filter((e) => !e.name.includes('/'));
@@ -146,22 +170,6 @@ export function ReferenceDetailScreen({ referenceId }: { referenceId: string }) 
 
         <LinkedNeeds r={r} projectId={projectId} onEdit={() => menu.editNeeds(r)} />
 
-        {r.kind === 'doc' ? (
-          <>
-            <SectionHead label={t('ref.preview')} action={t('ref.openFull')} onAction={() => open(r)} />
-            <View style={st.card}>
-              {r.text ? (
-                <Text size="base" numberOfLines={14} style={{ lineHeight: 22 }}>
-                  {noDots(r.text.slice(0, 1500))}
-                </Text>
-              ) : (
-                <Text size="base" color="textTertiary">
-                  {t('ref.noPreview')}
-                </Text>
-              )}
-            </View>
-          </>
-        ) : null}
 
         {r.kind === 'link' && r.link ? (
           <>
@@ -206,7 +214,6 @@ export function ReferenceDetailScreen({ referenceId }: { referenceId: string }) 
           </>
         ) : null}
 
-        {!repo && r.kind !== 'doc' && r.kind !== 'link' ? <Button label={t('ref.open')} onPress={() => open(r)} /> : null}
       </ScrollView>
       {menu.ui}
     </View>
@@ -231,7 +238,7 @@ function SectionHead({ label, action, onAction }: { label: string; action?: stri
   );
 }
 
-function LinkedNeeds({ r, projectId, onEdit }: { r: ReferenceDetail; projectId: Id; onEdit: () => void }) {
+export function LinkedNeeds({ r, projectId, onEdit }: { r: ReferenceDetail; projectId: Id; onEdit: () => void }) {
   const { live, t } = useApp();
   const go = useGo();
   const needs = r.needIds.map((id) => live.needs[id]).filter((n): n is NonNullable<typeof n> => !!n && n.projectId === projectId);

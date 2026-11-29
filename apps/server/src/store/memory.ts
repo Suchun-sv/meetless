@@ -9,6 +9,7 @@ import type {
   CcSessionRow,
   InboxRow,
   ReferenceRow,
+  ContextVersionRow,
   BlobMetaStore,
   DerivationRow,
   DerivationStore,
@@ -168,6 +169,29 @@ export class MemoryAccountStore implements AccountStore {
 
   async deleteReference(id: string): Promise<void> {
     this.refRows.delete(id);
+  }
+
+  private cvRows: ContextVersionRow[] = [];
+
+  async putContextVersion(r: ContextVersionRow): Promise<void> {
+    this.cvRows.push(structuredClone(r));
+  }
+
+  async contextVersion(id: string): Promise<ContextVersionRow | null> {
+    const r = this.cvRows.find((x) => x.id === id);
+    return r ? structuredClone(r) : null;
+  }
+
+  async contextVersions(refId: string): Promise<ContextVersionRow[]> {
+    return this.cvRows.filter((x) => x.refId === refId).sort((a, b) => b.at.localeCompare(a.at)).map((x) => structuredClone(x));
+  }
+
+  async contextActivity(projectId: Id, limit: number, before?: IsoTime): Promise<ContextVersionRow[]> {
+    return this.cvRows
+      .filter((x) => x.projectId === projectId && (!before || x.at < before))
+      .sort((a, b) => b.at.localeCompare(a.at))
+      .slice(0, limit)
+      .map((x) => structuredClone(x));
   }
 
   private settings = new Map<Id, Record<string, unknown>>();

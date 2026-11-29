@@ -128,7 +128,7 @@ export function DoneRow({ c, edit, selected, onPress, onLongPress, onMore }: Row
   let status: React.ReactNode;
   switch (c.status) {
     case 'committed': {
-      // Added as a reference (S2's committed.reference), not as needs: 「✓ X 的参考」.
+      // Added as a reference (S2's committed.reference), not as needs: 「✓ X 的上下文」.
       const ref = (c.committed as { reference?: { projectId?: string } } | null | undefined)?.reference;
       status = (
         <>

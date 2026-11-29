@@ -193,12 +193,19 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
   // Authenticated in onRequest, before the body is read: an anonymous upload is refused at its
   // headers instead of after up to 200 MB have been buffered.
   const blobUploader = new WeakMap<FastifyRequest, Principal>();
-  const blobPutAuth = async (req: FastifyRequest) => void blobUploader.set(req, await userOf(req));
+  const blobSentType = new WeakMap<FastifyRequest, string>();
+  const blobPutAuth = async (req: FastifyRequest) => {
+    blobUploader.set(req, await userOf(req));
+    // Any Content-Type is raw bytes here (a .md sent as text/markdown too); the type it named is only metadata.
+    const sent = String(req.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase();
+    if (sent && sent !== 'application/octet-stream') blobSentType.set(req, sent);
+    req.headers['content-type'] = 'application/octet-stream';
+  };
   app.put('/v1/blobs/:hash', { onRequest: blobPutAuth }, async (req, reply) => {
     const u = blobUploader.get(req)!;
     const { hash } = req.params as { hash: string };
     if (!Buffer.isBuffer(req.body)) return reply.code(415).send({ error: { code: 'EXPECTED_OCTET_STREAM' } });
-    const mediaType = String(req.headers['x-meetless-media-type'] ?? 'application/octet-stream').slice(0, 200);
+    const mediaType = String(req.headers['x-meetless-media-type'] ?? blobSentType.get(req) ?? 'application/octet-stream').slice(0, 200);
     const r = await service.putBlob(u.userId, hash, req.body, mediaType);
     // Same status and body whether the bytes were already there or not: the uploader never learns
     // that someone else already had them (content-addressed storage must not leak that).

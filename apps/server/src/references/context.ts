@@ -24,7 +24,7 @@ export function whereOf(r: Reference): string {
 export function needReferencesMarkdown(refs: LiveReference[], needId: string, zh: boolean): string {
   const mine = refs.filter((x) => x.ref.needIds.includes(needId));
   if (!mine.length) return '';
-  const out = ['', `## ${zh ? `参考（${mine.length} 份）` : `References (${mine.length})`}`];
+  const out = ['', `## ${zh ? `上下文（${mine.length} 份）` : `Context (${mine.length})`}`];
   for (const { ref, text } of mine) {
     const kind = (zh ? KIND_ZH : KIND_EN)[ref.kind];
     out.push(`- [${ref.seq}] **${ref.title}**（${kind}）${ref.purpose ? `：${ref.purpose}` : ''}`);

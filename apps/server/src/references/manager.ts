@@ -3,7 +3,12 @@ import { createHash, randomUUID } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, join, resolve, sep } from 'node:path';
-import type { DeletedReference, Reference, ReferenceAddReq, ReferenceDetail } from '@meetless/api';
+import type { ContextHit, ContextListItem, ContextRead, ContextVersionInfo, DeletedReference, Reference, ReferenceAddReq, ReferenceDetail } from '@meetless/api';
+import type { ContextVersionRow } from '../store/types';
+import { lineDiff, lineOps, sectionedDiff } from './diff';
+import { BRIEF_SECTIONS, citations, parseBrief, renderBrief, type BriefKey, type BriefSection } from './brief';
+import { blocksOf, DIGEST_PROMPT } from './digest';
+import type { ContextBrief, ContextDigest } from '@meetless/api';
 import type { Id } from '@meetless/core';
 import { ApiError, type ApiDeps } from '../api/frame';
 import { ccConfigFrom } from '../cc/config';
@@ -22,6 +27,16 @@ export const REF_TEXT_CHARS = 200_000;
 interface Doc {
   ref: Reference;
   text?: string | null;
+  /** The 整理版 (markdown), any kind. */
+  note?: string | null;
+  /** When each user last opened it (the reading page). */
+  seen?: Record<Id, string>;
+  /** The last change an agent made, for 「Agent 刚改过」. */
+  agentAt?: string;
+  agentBy?: string;
+  /** The brief's four sections (brief items only). */
+  sections?: BriefSection[];
+  digest?: ContextDigest;
   /** Purged for good: only id, project and number stay, so the number is never given again. */
   purged?: boolean;
 }
@@ -37,6 +52,41 @@ async function headOf(path: string): Promise<{ branch?: string; commit?: { sha: 
   const c = await git(['-C', path, 'log', '-1', '--format=%h%x00%s%x00%cI'], 10_000);
   const [sha, subject, at] = c.ok ? c.out.split('\0') : [];
   return { ...(b.ok && b.out ? { branch: b.out } : {}), ...(sha && at ? { commit: { sha, subject: (subject ?? '').slice(0, 200), at: new Date(at).toISOString() } } : {}) };
+}
+
+/** An agent writer as the history shows it: Claude Code (by its client name or token label) or another agent. */
+function actorOf(agent: string): { kind: 'agent' | 'cc'; name: string; client: string } {
+  const cc = /claude/i.test(agent);
+  return { kind: cc ? 'cc' : 'agent', name: cc ? 'Claude Code' : agent, client: agent };
+}
+
+const FIELD: Record<string, string> = { title: '标题', purpose: '用途', needIds: '关联需求' };
+
+/** One line for a details change: 「用途改为 …」, 「标题、关联需求已改」. */
+function metaSummary(before?: Record<string, unknown>, after?: Record<string, unknown>): string {
+  const changed = Object.keys(FIELD).filter((k) => JSON.stringify(before?.[k] ?? null) !== JSON.stringify(after?.[k] ?? null));
+  if (changed.length === 1 && changed[0] !== 'needIds') return `${FIELD[changed[0]!]}改为「${String(after?.[changed[0]!] ?? '').slice(0, 40)}」`;
+  return changed.length ? `${changed.map((k) => FIELD[k]).join('、')}已改` : '详情已改';
+}
+
+/** A details change as diff lines. */
+function metaLines(before?: Record<string, unknown>, after?: Record<string, unknown>): { op: ' ' | '+' | '-'; text: string }[] {
+  const out: { op: ' ' | '+' | '-'; text: string }[] = [];
+  for (const k of Object.keys(FIELD)) {
+    const a = JSON.stringify(before?.[k] ?? null);
+    const b = JSON.stringify(after?.[k] ?? null);
+    if (a === b) continue;
+    if (before) out.push({ op: '-', text: `${FIELD[k]}：${Array.isArray(before[k]) ? (before[k] as string[]).join('、') : String(before[k] ?? '')}` });
+    if (after) out.push({ op: '+', text: `${FIELD[k]}：${Array.isArray(after[k]) ? (after[k] as string[]).join('、') : String(after[k] ?? '')}` });
+  }
+  return out;
+}
+
+/** The item's own text can be edited: md and txt documents, a link's note, the brief. PDF, docx and repos only get a 整理版. */
+function editable(r: Reference): boolean {
+  if (r.brief || r.kind === 'link') return true;
+  if (r.kind !== 'doc' || !r.doc) return false;
+  return /\.(md|markdown|txt)$/i.test(r.doc.fileName) || r.doc.mediaType.startsWith('text/');
 }
 
 const DOC_KINDS: Record<string, 'md' | 'txt' | 'pdf' | 'docx'> = { md: 'md', markdown: 'md', txt: 'txt', pdf: 'pdf', docx: 'docx' };
@@ -76,13 +126,28 @@ export class ReferenceManager {
 
   private refreshTimer: ReturnType<typeof setInterval> | null = null;
 
+  /** Items with text but no digest yet get one, one after another (as the person who added them). */
+  private async backfillDigests(): Promise<void> {
+    let n = 0;
+    for (const pid of Object.keys(this.deps.service.current.projects)) {
+      for (const r of await this.deps.accounts.referencesOf(pid)) {
+        const d = r.doc as Doc;
+        if (d.purged || d.ref.deletedAt || d.digest || !(d.text || d.note)) continue;
+        await this.makeDigest(r.id, d.ref.addedBy).catch(() => null);
+        n++;
+      }
+    }
+    if (n) this.deps.cfg.print(`references: ${n} digest(s) made`);
+  }
+
   /** References from before numbering get theirs: per project in the order they were added, after the highest given (removed ones too). */
   async backfillSeq(): Promise<number> {
     let n = 0;
     for (const pid of Object.keys(this.deps.service.current.projects)) {
       const rows = await this.deps.accounts.referencesOf(pid);
-      let max = rows.reduce((m, r) => Math.max(m, (r.doc as Doc).ref.seq ?? 0), 0);
-      for (const r of rows.filter((x) => !(x.doc as Doc).ref.seq).sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
+      let max = rows.reduce((m, r) => ((r.doc as Doc).ref.brief ? m : Math.max(m, (r.doc as Doc).ref.seq ?? 0)), 0);
+      // Only items with no number at all: the brief's is 0.
+      for (const r of rows.filter((x) => (x.doc as Doc).ref.seq == null && !(x.doc as Doc).ref.brief).sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
         const doc = r.doc as Doc;
         doc.ref.seq = ++max;
         await this.deps.accounts.putReference({ ...r, doc });
@@ -94,7 +159,9 @@ export class ReferenceManager {
   }
 
   start(): void {
-    void this.backfillSeq().catch((e: unknown) => this.deps.cfg.print(`references numbering: ${(e as Error).message}`));
+    void this.backfillSeq()
+      .then(() => this.backfillDigests())
+      .catch((e: unknown) => this.deps.cfg.print(`references numbering: ${(e as Error).message}`));
     const purge = () => void this.purgeOld().catch((e: unknown) => this.deps.cfg.print(`references purge: ${(e as Error).message}`));
     purge();
     this.purgeTimer = setInterval(purge, PURGE_EVERY_MS);
@@ -160,9 +227,450 @@ export class ReferenceManager {
   }
 
   /** Linked needs the caller can still see (deleted ones drop out). */
-  private shown(userId: Id, r: Reference): Reference {
+  private shown(userId: Id, r: Reference, doc?: Doc): Reference {
     const needs = this.deps.service.view(userId).needs;
-    return { ...r, needIds: r.needIds.filter((id) => needs[id]?.projectId === r.projectId) };
+    const out: Reference = { ...r, needIds: r.needIds.filter((id) => needs[id]?.projectId === r.projectId), textEditable: editable(r) };
+    if (doc) {
+      const seen = doc.seen?.[userId] ?? '';
+      const day = new Date(this.deps.cfg.now().getTime() - 86400_000).toISOString();
+      const agentNew = !!doc.agentAt && doc.agentAt > seen && doc.agentAt > day;
+      out.agentChangedUnseen = agentNew;
+      if (agentNew) out.badge = { kind: 'agentEdited', at: doc.agentAt!, by: actorOf(doc.agentBy ?? 'agent') };
+      else if (r.noteUpdatedAt && r.noteUpdatedAt > seen && r.noteUpdatedAt > day) out.badge = { kind: 'digestUpdated', at: r.noteUpdatedAt };
+    }
+    return out;
+  }
+
+  /** The reading page was opened. Not a change: updatedAt and the Claude Code folder stay as they are. */
+  async markSeen(userId: Id, projectId: Id, id: string): Promise<{ ok: true }> {
+    const doc = await this.load(userId, projectId, id);
+    doc.seen = { ...(doc.seen ?? {}), [userId]: this.now() };
+    await this.deps.accounts.putReference({ id: doc.ref.id, projectId, createdAt: doc.ref.addedAt, updatedAt: doc.ref.updatedAt, doc });
+    return { ok: true };
+  }
+
+  // ---------------------------------------------------------------- versions
+
+  /** Who wrote: a person (agent null) or an agent's client name. */
+  private async version(doc: Doc, userId: Id, agent: string | null, part: ContextVersionRow['part'], action: ContextVersionRow['action'], extra: { after?: string | null; diff?: string | null; meta?: unknown } = {}): Promise<ContextVersionInfo> {
+    if (agent) {
+      doc.agentAt = this.now();
+      doc.agentBy = agent;
+      await this.deps.accounts.putReference({ id: doc.ref.id, projectId: doc.ref.projectId, createdAt: doc.ref.addedAt, updatedAt: doc.ref.updatedAt, doc });
+    }
+    const row: ContextVersionRow = {
+      id: `cv-${randomUUID()}`,
+      refId: doc.ref.id,
+      projectId: doc.ref.projectId,
+      seq: doc.ref.seq,
+      at: this.now(),
+      userId,
+      agent,
+      part,
+      action,
+      after: extra.after ?? null,
+      diff: extra.diff ?? null,
+      meta: extra.meta ?? null,
+    };
+    await this.deps.accounts.putContextVersion(row);
+    return (await this.numbered(doc.ref.id, doc.ref.title)).find((x) => x.id === row.id)!;
+  }
+
+  /** The item's versions with their numbers (1 = oldest) and each one's previous version of the same part, newest first. */
+  private async numbered(refId: string, title: string): Promise<ContextVersionInfo[]> {
+    const rows = [...(await this.deps.accounts.contextVersions(refId))].reverse();
+    const lastOf: Record<string, string> = {};
+    const out = rows.map((v, i) => {
+      const prev = lastOf[v.part] ?? null;
+      lastOf[v.part] = v.id;
+      return this.info(v, title, i + 1, prev);
+    });
+    return out.reverse();
+  }
+
+  private info(v: ContextVersionRow, title: string, n = 0, prev: string | null = null): ContextVersionInfo {
+    const lines = (v.diff ?? '').split('\n').slice(1);
+    const meta = v.meta && typeof v.meta === 'object' ? (v.meta as ContextVersionInfo['meta'] & { why?: string }) : undefined;
+    const plus = lines.filter((l) => l.startsWith('+')).length;
+    const minus = lines.filter((l) => l.startsWith('-')).length;
+    const partName = v.part === 'note' ? '整理版' : v.part === 'text' ? '正文' : '详情';
+    const summary =
+      v.action === 'add'
+        ? v.part === 'meta' ? '加入上下文' : `${partName}原文`
+        : v.action === 'remove'
+          ? '移到最近删除'
+          : v.action === 'restore'
+            ? '从最近删除恢复'
+            : v.action === 'revert'
+              ? `${partName}恢复到早先的版本`
+              : v.part === 'meta'
+                ? metaSummary(meta?.before, meta?.after)
+                : `${partName} +${plus} −${minus} 行`;
+    return {
+      id: v.id,
+      v: n,
+      versionId: v.id,
+      prevVersionId: prev,
+      actor: v.agent ? actorOf(v.agent) : { kind: 'user', id: v.userId, name: this.deps.service.current.users[v.userId]?.displayName ?? v.userId },
+      summary,
+      ...(meta?.why ? { why: meta.why } : {}),
+      plus,
+      minus,
+      referenceId: v.refId,
+      n: v.seq,
+      title,
+      at: v.at,
+      userId: v.userId,
+      byName: this.deps.service.current.users[v.userId]?.displayName ?? v.userId,
+      agent: v.agent,
+      part: v.part,
+      action: v.action,
+      added: lines.filter((l) => l.startsWith('+')).length,
+      removed: lines.filter((l) => l.startsWith('-')).length,
+      ...(meta ? { meta } : {}),
+    };
+  }
+
+  private metaOf(r: Reference): Record<string, unknown> {
+    return { title: r.title, purpose: r.purpose, needIds: [...r.needIds] };
+  }
+
+  /**
+   * Writes an item's text (editable kinds) or 整理版: the whole text, or one exact passage replaced.
+   * The first write of a part keeps what was there before as a version, so it can come back.
+   */
+  async editText(userId: Id, agent: string | null, doc: Doc, part: 'text' | 'note', req: { text?: unknown; replace?: unknown; why?: unknown }): Promise<{ doc: Doc; version: ContextVersionInfo }> {
+    if (part !== 'text' && part !== 'note') throw new ApiError('BAD_REQUEST', { field: 'part' });
+    if (part === 'text' && !editable(doc.ref)) throw new ApiError('BAD_REQUEST', { field: 'part', reason: 'original_read_only' });
+    const before = (part === 'text' ? doc.text : doc.note) ?? '';
+    let after: string;
+    if (typeof req.text === 'string') after = req.text;
+    else if (req.replace && typeof req.replace === 'object' && typeof (req.replace as { old?: unknown }).old === 'string' && typeof (req.replace as { new?: unknown }).new === 'string') {
+      const { old, new: nu } = req.replace as { old: string; new: string };
+      const at = old ? before.indexOf(old) : -1;
+      if (at < 0) throw new ApiError('BAD_REQUEST', { field: 'replace', reason: 'not_found' });
+      if (before.indexOf(old, at + 1) >= 0) throw new ApiError('BAD_REQUEST', { field: 'replace', reason: 'not_unique' });
+      after = before.slice(0, at) + nu + before.slice(at + old.length);
+    } else throw new ApiError('BAD_REQUEST', { field: 'text' });
+    if (after.length > REF_TEXT_CHARS) throw new ApiError('TOO_LARGE');
+    const history = await this.deps.accounts.contextVersions(doc.ref.id);
+    if (before && !history.some((v) => v.part === part)) {
+      await this.deps.accounts.putContextVersion({ id: `cv-${randomUUID()}`, refId: doc.ref.id, projectId: doc.ref.projectId, seq: doc.ref.seq, at: doc.ref.addedAt, userId: doc.ref.addedBy, agent: null, part, action: 'add', after: before, diff: null, meta: null });
+    }
+    if (part === 'text' && doc.ref.brief) after = this.setBriefSections(doc, parseBrief(after).sections, userId, agent);
+    if (part === 'text') doc.text = after;
+    else {
+      doc.note = after;
+      doc.ref.noteUpdatedAt = this.now();
+    }
+    doc.ref.hasNote = !!doc.note;
+    await this.save(doc);
+    this.scheduleDigest(doc.ref.id, userId);
+    const d = lineDiff(before, after);
+    const why = typeof req.why === 'string' && req.why.trim() ? req.why.trim().slice(0, 200) : undefined;
+    const version = await this.version(doc, userId, agent, part, 'edit', { after, diff: d.diff, ...(why ? { meta: { why } } : {}) });
+    return { doc, version };
+  }
+
+  async editTextById(userId: Id, projectId: Id, id: string, req: { part?: unknown; text?: unknown; replace?: unknown; why?: unknown }): Promise<{ reference: Reference; version: ContextVersionInfo }> {
+    const doc = await this.load(userId, projectId, id);
+    const r = await this.editText(userId, null, doc, req.part as 'text' | 'note', req);
+    return { reference: this.shown(userId, r.doc.ref), version: r.version };
+  }
+
+  async versions(userId: Id, projectId: Id, id: string, by: 'me' | 'agent' | 'all' = 'all'): Promise<{ versions: ContextVersionInfo[] }> {
+    this.member(userId, projectId);
+    const row = await this.deps.accounts.reference(id);
+    if (!row || row.projectId !== projectId) throw new ApiError('NOT_FOUND');
+    const all = await this.numbered(id, (row.doc as Doc).ref.title);
+    const versions = by === 'me' ? all.filter((v) => v.actor.kind === 'user' && v.actor.id === userId) : by === 'agent' ? all.filter((v) => v.actor.kind !== 'user') : all;
+    return { versions };
+  }
+
+  /** The whole text of `part` as of version `v` (its own snapshot, else the latest earlier one; the item's text when there is none). */
+  private textAt(rows: ContextVersionRow[], part: 'text' | 'note', upTo: number): string {
+    for (let i = upTo; i >= 0; i--) if (rows[i]!.part === part && rows[i]!.after !== null) return rows[i]!.after!;
+    return '';
+  }
+
+  async versionOne(userId: Id, projectId: Id, versionId: string): Promise<ContextVersionInfo & { after: string | null; diff: string | null; lines: { op: ' ' | '+' | '-'; text: string }[] }> {
+    this.member(userId, projectId);
+    const v = await this.deps.accounts.contextVersion(versionId);
+    if (!v || v.projectId !== projectId) throw new ApiError('NOT_FOUND');
+    const row = await this.deps.accounts.reference(v.refId);
+    const info = (await this.numbered(v.refId, row ? (row.doc as Doc).ref.title : '')).find((x) => x.id === v.id)!;
+    let lines: { op: ' ' | '+' | '-'; text: string }[] = [];
+    if (v.part !== 'meta') {
+      const rows = [...(await this.deps.accounts.contextVersions(v.refId))].reverse();
+      const i = rows.findIndex((x) => x.id === v.id);
+      lines = lineOps(i > 0 ? this.textAt(rows, v.part, i - 1) : '', v.after ?? '');
+    } else lines = metaLines(info.meta?.before, info.meta?.after);
+    return { ...info, after: v.after, diff: v.diff, lines };
+  }
+
+  /** Between versions `from` and `to` (by number; default the newest and the one before it), for the reading page. */
+  async diff(userId: Id, projectId: Id, id: string, from?: number, to?: number): Promise<import('@meetless/api').ContextDiff> {
+    this.member(userId, projectId);
+    const row = await this.deps.accounts.reference(id);
+    if (!row || row.projectId !== projectId) throw new ApiError('NOT_FOUND');
+    const rows = [...(await this.deps.accounts.contextVersions(id))].reverse();
+    if (!rows.length) throw new ApiError('NOT_FOUND', { field: 'v' });
+    const t = Math.min(Math.max(1, to ?? rows.length), rows.length);
+    const target = rows[t - 1]!;
+    const f = Math.max(0, Math.min(from ?? t - 1, t));
+    const info = (await this.numbered(id, (row.doc as Doc).ref.title)).find((x) => x.id === target.id)!;
+    const sections =
+      target.part === 'meta'
+        ? [{ title: '详情', lines: metaLines(info.meta?.before, info.meta?.after) }]
+        : sectionedDiff(f > 0 ? this.textAt(rows, target.part, f - 1) : '', this.textAt(rows, target.part, t - 1));
+    const plus = sections.reduce((n, s) => n + s.lines.filter((l) => l.op === '+').length, 0);
+    const minus = sections.reduce((n, s) => n + s.lines.filter((l) => l.op === '-').length, 0);
+    return { from: f, to: t, actor: info.actor, at: info.at, ...(info.why ? { why: info.why } : {}), plus, minus, part: target.part, sections };
+  }
+
+  /**
+   * `to`: back to a version (its text or 整理版; for details, the fields it set). `undo`: take a version's
+   * change back (the text before it; details as they were; a removal restored). A new version; nothing is lost.
+   */
+  async revert(userId: Id, projectId: Id, req: { versionId?: unknown; referenceId?: unknown; v?: unknown; mode?: unknown }, agent: string | null = null): Promise<{ reference: Reference; version: ContextVersionInfo; versionId: string }> {
+    this.member(userId, projectId);
+    let v: ContextVersionRow | null = null;
+    if (typeof req.versionId === 'string') v = await this.deps.accounts.contextVersion(req.versionId);
+    else if (typeof req.referenceId === 'string' && req.v !== undefined) v = [...(await this.deps.accounts.contextVersions(req.referenceId))].reverse()[Number(req.v) - 1] ?? null;
+    if (!v || v.projectId !== projectId) throw new ApiError('NOT_FOUND');
+    const undo = req.mode === 'undo';
+    const row = await this.deps.accounts.reference(v.refId);
+    if (!row || (row.doc as Doc).purged) throw new ApiError('NOT_FOUND');
+    const doc = row.doc as Doc;
+    const done = (x: { reference: Reference; version: ContextVersionInfo }) => ({ ...x, versionId: x.version.id });
+    if (v.part === 'text' || v.part === 'note') {
+      const before = (v.part === 'text' ? doc.text : doc.note) ?? '';
+      let after = v.after ?? '';
+      if (undo) {
+        const rows = [...(await this.deps.accounts.contextVersions(v.refId))].reverse();
+        const i = rows.findIndex((x) => x.id === v!.id);
+        after = i > 0 ? this.textAt(rows, v.part, i - 1) : '';
+      }
+      if (v.part === 'text') doc.text = after;
+      else {
+        doc.note = after || null;
+        doc.ref.noteUpdatedAt = this.now();
+      }
+      doc.ref.hasNote = !!doc.note;
+      await this.save(doc);
+      if (v.part === 'text' && doc.ref.brief) this.setBriefSections(doc, parseBrief(after).sections, userId, agent);
+      if (doc.ref.brief) await this.save(doc);
+      this.scheduleDigest(doc.ref.id, userId);
+      const version = await this.version(doc, userId, agent, v.part, 'revert', { after, diff: lineDiff(before, after).diff, meta: { from: v.id } });
+      return done({ reference: this.shown(userId, doc.ref, doc), version });
+    }
+    const m = v.meta as { after?: Record<string, unknown>; before?: Record<string, unknown> } | null;
+    // Undo goes back to the details before that version; `to` to the details it set.
+    const target = undo ? m?.before : m?.after;
+    if ((v.action === 'remove' && undo) || (v.action === 'restore' && !undo)) {
+      if (doc.ref.deletedAt) delete doc.ref.deletedAt;
+    } else if ((v.action === 'restore' && undo) || (v.action === 'remove' && !undo) || (v.action === 'add' && undo)) {
+      if (!doc.ref.deletedAt) doc.ref.deletedAt = this.now();
+    } else if (target) {
+      // An update is undone: the details as they were before it.
+      const was = this.metaOf(doc.ref);
+      if (typeof target.title === 'string') doc.ref.title = target.title;
+      if (target.purpose === null || typeof target.purpose === 'string') doc.ref.purpose = target.purpose as string | null;
+      if (Array.isArray(target.needIds)) doc.ref.needIds = target.needIds as string[];
+      await this.save(doc);
+      const version = await this.version(doc, userId, agent, 'meta', 'revert', { meta: { before: was, after: this.metaOf(doc.ref), from: v.id } });
+      return done({ reference: this.shown(userId, doc.ref, doc), version });
+    } else throw new ApiError('BAD_REQUEST', { field: 'versionId' });
+    await this.save(doc);
+    const version = await this.version(doc, userId, agent, 'meta', 'revert', { meta: { from: v.id } });
+    return done({ reference: this.shown(userId, doc.ref, doc), version });
+  }
+
+  async activity(userId: Id, projectId: Id, before?: string, limit = 50): Promise<{ items: ContextVersionInfo[] }> {
+    this.member(userId, projectId);
+    const rows = await this.deps.accounts.contextActivity(projectId, Math.max(1, Math.min(limit, 200)), before);
+    const titles = new Map((await this.deps.accounts.referencesOf(projectId)).map((r) => [r.id, (r.doc as Doc).ref.title]));
+    // With each item's numbering, so v and prevVersionId match the item's own history.
+    const byRef = new Map<string, ContextVersionInfo[]>();
+    for (const id of new Set(rows.map((r) => r.refId))) byRef.set(id, await this.numbered(id, titles.get(id) ?? ''));
+    return { items: rows.map((v) => byRef.get(v.refId)!.find((x) => x.id === v.id) ?? this.info(v, titles.get(v.refId) ?? '')) };
+  }
+
+  // ---------------------------------------------------------------- MCP writes (by number)
+
+  async agentUpdate(userId: Id, agent: string, projectId: Id, n: number, req: { title?: unknown; purpose?: unknown; needCodes?: unknown; why?: unknown }): Promise<Reference> {
+    const doc = await this.byNumber(userId, projectId, n);
+    const upd: { title?: unknown; purpose?: unknown; needIds?: unknown; why?: unknown } = { title: req.title, purpose: req.purpose, why: (req as { why?: unknown }).why };
+    if (req.needCodes !== undefined) {
+      if (!Array.isArray(req.needCodes)) throw new ApiError('BAD_REQUEST', { field: 'needCodes' });
+      const view = this.deps.service.view(userId);
+      upd.needIds = (req.needCodes as unknown[]).map((c) => {
+        const x = Object.values(view.needs).find((y) => y.projectId === projectId && y.code === String(c).trim());
+        if (!x) throw new ApiError('BAD_REQUEST', { field: 'needCodes', code: c });
+        return x.id;
+      });
+    }
+    return this.update(userId, projectId, doc.ref.id, upd, agent);
+  }
+
+  async agentEdit(userId: Id, agent: string, projectId: Id, n: number, req: { part?: unknown; text?: unknown; replace?: unknown; why?: unknown }): Promise<{ n: number; part: 'text' | 'note'; versionId: string; chars: number }> {
+    const doc = n === 0 ? await this.brief(userId, projectId) : await this.byNumber(userId, projectId, n);
+    const part = req.part === 'note' ? 'note' : 'text';
+    const r = await this.editText(userId, agent, doc, part, req);
+    return { n, part, versionId: r.version.id, chars: ((part === 'text' ? r.doc.text : r.doc.note) ?? '').length };
+  }
+
+  async agentRemove(userId: Id, agent: string, projectId: Id, n: number): Promise<{ ok: true }> {
+    const doc = await this.byNumber(userId, projectId, n);
+    return this.remove(userId, projectId, doc.ref.id, agent);
+  }
+
+  /** Sets the brief's sections from parsed texts (a changed section gets this writer and time); returns the rendered text. */
+  private setBriefSections(doc: Doc, texts: Partial<Record<BriefKey, string>>, userId: Id, agent: string | null, at = this.now()): string {
+    const old = doc.sections ?? [];
+    doc.sections = BRIEF_SECTIONS.map(({ key }) => {
+      const prev = old.find((x) => x.key === key);
+      const text = texts[key] ?? prev?.text ?? '';
+      return prev && prev.text === text ? prev : { key, text, userId, agent, at };
+    });
+    return renderBrief(doc.sections);
+  }
+
+  /** The brief as the app shows it. */
+  async briefView(userId: Id, projectId: Id): Promise<ContextBrief> {
+    this.member(userId, projectId);
+    const row = (await this.deps.accounts.referencesOf(projectId)).find((r) => (r.doc as Doc).ref.brief && !(r.doc as Doc).purged && !(r.doc as Doc).ref.deletedAt);
+    const doc = row?.doc as Doc | undefined;
+    const view = this.deps.service.view(userId);
+    const who = (s: { userId: string; agent: string | null }) => (s.agent ? actorOf(s.agent) : { kind: 'user' as const, id: s.userId, name: this.deps.service.current.users[s.userId]?.displayName ?? s.userId });
+    const versions = doc ? await this.numbered(doc.ref.id, doc.ref.title) : [];
+    return {
+      referenceId: doc?.ref.id ?? null,
+      v: versions.length,
+      by: versions[0]?.actor ?? null,
+      at: versions[0]?.at ?? null,
+      sections: BRIEF_SECTIONS.map(({ key, title }) => {
+        const s = doc?.sections?.find((x) => x.key === key);
+        const c = citations(s?.text ?? '');
+        const needIds = c.codes.flatMap((code) => {
+          const n = Object.values(view.needs).find((x) => x.projectId === projectId && x.code === code);
+          return n ? [n.id] : [];
+        });
+        return { key, title, text: s?.text ?? '', by: s ? who(s) : null, at: s?.at ?? null, refs: c.refs, needIds };
+      }),
+    };
+  }
+
+  /** One section of the brief written in the app (or by an agent): a new version of [0]. */
+  async briefUpdate(userId: Id, projectId: Id, req: { key?: unknown; text?: unknown; why?: unknown }, agent: string | null = null): Promise<ContextBrief> {
+    const key = BRIEF_SECTIONS.find((s) => s.key === req.key)?.key;
+    if (!key) throw new ApiError('BAD_REQUEST', { field: 'key' });
+    if (typeof req.text !== 'string') throw new ApiError('BAD_REQUEST', { field: 'text' });
+    if (req.text.length > 20_000) throw new ApiError('TOO_LARGE');
+    const doc = await this.brief(userId, projectId);
+    const before = doc.text ?? '';
+    const after = this.setBriefSections(doc, { [key]: req.text.trim() }, userId, agent);
+    if (after === before) return this.briefView(userId, projectId);
+    doc.text = after;
+    await this.save(doc);
+    const why = typeof req.why === 'string' && req.why.trim() ? req.why.trim().slice(0, 200) : undefined;
+    await this.version(doc, userId, agent, 'text', 'edit', { after, diff: lineDiff(before, after).diff, meta: { section: key, ...(why ? { why } : {}) } });
+    return this.briefView(userId, projectId);
+  }
+
+  // ---------------------------------------------------------------- digest
+
+  private digestTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+  /** Generated again a little after the last write (one model call per burst of edits). */
+  scheduleDigest(id: string, userId: Id, delay = 20_000): void {
+    clearTimeout(this.digestTimers.get(id));
+    const t = setTimeout(() => {
+      this.digestTimers.delete(id);
+      void this.makeDigest(id, userId).catch((e: unknown) => this.deps.cfg.print(`reference ${id}: digest ${(e as Error).message}`));
+    }, delay);
+    t.unref?.();
+    this.digestTimers.set(id, t);
+  }
+
+  /** Blocks and TOC from the 整理版 (else the text); key points and need anchors from DeepSeek when it is on. */
+  async makeDigest(id: string, userId: Id): Promise<ContextDigest | null> {
+    const row = await this.deps.accounts.reference(id);
+    if (!row) return null;
+    const doc = row.doc as Doc;
+    if (doc.purged || doc.ref.deletedAt) return null;
+    const of: 'text' | 'note' = doc.note ? 'note' : 'text';
+    const body = (of === 'note' ? doc.note : doc.text) ?? '';
+    if (!body.trim()) return null;
+    const blocks = blocksOf(body);
+    const view = this.deps.service.view(userId);
+    const needs = Object.values(view.needs).filter((n) => n.projectId === doc.ref.projectId);
+    const byCode = new Map(needs.map((n) => [n.code, n.id]));
+    let points: ContextDigest['points'] = [];
+    let anchors: ContextDigest['anchors'] = [];
+    let model: string | null = null;
+    const ai = this.deps.ai;
+    if (ai?.enabled) {
+      let used = 0;
+      const lines: string[] = [];
+      for (const b of blocks) {
+        const line = `${b.id} [${b.kind}] ${b.text.replace(/\s+/g, ' ').slice(0, 300)}`;
+        if (used + line.length > 9000) break;
+        lines.push(line);
+        used += line.length;
+      }
+      const user = `Document: ${doc.ref.title}${doc.ref.purpose ? ` (${doc.ref.purpose})` : ''}\nNeeds:\n${needs.slice(0, 40).map((n) => `${n.code} ${n.title}`).join('\n') || '-'}\n\nBlocks:\n${lines.join('\n')}`;
+      const out = await ai.json(userId, 'reference', DIGEST_PROMPT, user, 900).catch(() => null);
+      try {
+        const j = out ? (JSON.parse(out) as { points?: unknown; anchors?: unknown }) : {};
+        const ids = new Set(blocks.map((b) => b.id));
+        const codes = (v: unknown) => (Array.isArray(v) ? v.flatMap((c) => (byCode.has(String(c).trim()) ? [byCode.get(String(c).trim())!] : [])) : []);
+        points = (Array.isArray(j.points) ? j.points : []).slice(0, 5).flatMap((p) => {
+          const x = p as { text?: unknown; block?: unknown; needs?: unknown };
+          if (typeof x.text !== 'string' || !x.text.trim()) return [];
+          const blk = typeof x.block === 'string' && ids.has(x.block) ? blocks.find((b) => b.id === x.block) : undefined;
+          const n = [...new Set(codes(x.needs))];
+          return [{ text: x.text.trim().replace(/[·•]/g, '').slice(0, 80), ...(n.length ? { needIds: n, needId: n[0] } : {}), ...(blk ? { anchor: blk.id, offset: blk.offset } : {}) }];
+        });
+        anchors = (Array.isArray(j.anchors) ? j.anchors : []).slice(0, 20).flatMap((a) => {
+          const x = a as { block?: unknown; needs?: unknown };
+          const blk = typeof x.block === 'string' ? blocks.find((b) => b.id === x.block) : undefined;
+          const n = [...new Set(codes(x.needs))];
+          return blk && n.length ? [{ blockId: blk.id, offset: blk.offset, length: blk.text.length, needIds: n }] : [];
+        });
+        for (const a of anchors) {
+          const b = blocks.find((x) => x.id === a.blockId)!;
+          b.needIds = [...new Set([...(b.needIds ?? []), ...a.needIds])];
+        }
+        model = ai.model;
+      } catch {
+        // An unusable answer: blocks and TOC only.
+      }
+    }
+    const toc = blocks.filter((b) => b.kind === 'h').map((b) => ({ title: b.text, level: b.level ?? 1, anchor: b.id, offset: b.offset }));
+    // Re-read: it may have changed while the model was thinking.
+    const again = await this.deps.accounts.reference(id);
+    if (!again) return null;
+    const cur = again.doc as Doc;
+    const digest: ContextDigest = { v: (cur.digest?.v ?? 0) + 1, by: { kind: 'agent', name: model ? 'DeepSeek' : 'Meetless' }, at: this.now(), model, of, points, toc, blocks, anchors };
+    cur.digest = digest;
+    await this.deps.accounts.putReference({ ...again, doc: cur });
+    return digest;
+  }
+
+  /** The brief [0]: the live one, or a new empty one (its first write fills it). */
+  private async brief(userId: Id, projectId: Id): Promise<Doc> {
+    this.member(userId, projectId);
+    const row = (await this.deps.accounts.referencesOf(projectId)).find((r) => (r.doc as Doc).ref.brief && !(r.doc as Doc).purged);
+    if (row) {
+      const doc = row.doc as Doc;
+      if (doc.ref.deletedAt) delete doc.ref.deletedAt;
+      return doc;
+    }
+    const at = this.now();
+    const doc: Doc = { ref: { id: `ref-${randomUUID()}`, projectId, seq: 0, kind: 'doc', brief: true, title: '项目上下文简报', purpose: '背景、约束、关键决定、当前状态', needIds: [], addedBy: userId, addedAt: at, updatedAt: at, via: 'mcp' }, text: '', sections: [] };
+    await this.save(doc);
+    return doc;
   }
 
   private async load(userId: Id, projectId: Id, id: string, deleted = false): Promise<Doc> {
@@ -189,21 +697,22 @@ export class ReferenceManager {
   }
 
   /** Every live reference of the project (in-process callers: agent context, cc folder, handoffs). */
-  async live(projectId: Id): Promise<{ ref: Reference; text: string | null }[]> {
+  async live(projectId: Id): Promise<{ ref: Reference; text: string | null; doc: Doc }[]> {
     const rows = await this.deps.accounts.referencesOf(projectId);
     return rows
       .map((r) => r.doc as Doc)
       .filter((d) => !d.purged && !d.ref.deletedAt)
       .sort((a, b) => (a.ref.seq ?? 0) - (b.ref.seq ?? 0))
-      .map((d) => ({ ref: d.ref, text: d.text ?? null }));
+      .map((d) => ({ ref: d.ref, text: d.text ?? null, doc: d }));
   }
 
   async list(userId: Id, projectId: Id, needId?: string): Promise<{ references: Reference[]; byNeed: Record<Id, number> }> {
     this.member(userId, projectId);
-    const all = (await this.live(projectId)).map((d) => this.shown(userId, d.ref));
+    const all = (await this.live(projectId)).map((d) => this.shown(userId, d.ref, d.doc));
     const byNeed: Record<Id, number> = {};
     for (const r of all) for (const n of r.needIds) byNeed[n] = (byNeed[n] ?? 0) + 1;
-    const references = (needId ? all.filter((r) => r.needIds.includes(needId)) : all).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
+    // The brief is not a library item (MCP and the Claude Code folder only, for now).
+    const references = (needId ? all.filter((r) => r.needIds.includes(needId)) : all).filter((r) => !r.brief).sort((a, b) => b.addedAt.localeCompare(a.addedAt));
     return { references, byNeed };
   }
 
@@ -211,7 +720,7 @@ export class ReferenceManager {
     const doc = await this.load(userId, projectId, id);
     // Opening a repo brings it up to date (a GitHub clone at most every 10 minutes).
     if (doc.ref.repo) await this.refreshRepo(doc).catch(() => false);
-    const out: ReferenceDetail = { ...this.shown(userId, doc.ref), ...(doc.text ? { text: doc.text.slice(0, 20_000) } : {}) };
+    const out: ReferenceDetail = { ...this.shown(userId, doc.ref, doc), ...(doc.text ? { text: doc.text.slice(0, 20_000) } : {}), ...(doc.note ? { note: doc.note.slice(0, 50_000) } : {}), ...(doc.digest ? { digest: doc.digest } : {}) };
     const repo = doc.ref.repo;
     if (repo?.state === 'ready' && existsSync(repo.path)) {
       const readme = readdirSync(repo.path).find((f) => /^readme(\.(md|markdown|txt|rst))?$/i.test(f));
@@ -275,7 +784,7 @@ export class ReferenceManager {
     const needIds = this.checkNeeds(userId, projectId, req.needIds);
     const at = this.now();
     // The next number in the project: past every reference it ever had (purged ones keep theirs).
-    const seq = (await this.deps.accounts.referencesOf(projectId)).reduce((m, r) => Math.max(m, (r.doc as Doc).ref.seq ?? 0), 0) + 1;
+    const seq = (await this.deps.accounts.referencesOf(projectId)).reduce((m, r) => ((r.doc as Doc).ref.brief ? m : Math.max(m, (r.doc as Doc).ref.seq ?? 0)), 0) + 1;
     const base = { id: `ref-${randomUUID()}`, projectId, seq, title: '', purpose, needIds, addedBy: userId, addedAt: at, updatedAt: at, via };
     let ref: Reference;
     let text: string | null = null;
@@ -330,8 +839,10 @@ export class ReferenceManager {
     } else throw new ApiError('BAD_REQUEST', { field: 'kind' });
     const doc: Doc = { ref, text };
     await this.save(doc);
+    await this.version(doc, userId, via === 'mcp' ? 'agent' : null, 'meta', 'add', { meta: { after: this.metaOf(ref) } });
     if (ref.repo?.source === 'github') void this.clone(doc, userId);
     else if (!purpose) void this.autoPurpose(userId, ref.id);
+    if (text) this.scheduleDigest(ref.id, userId, 3000);
     return this.shown(userId, ref);
   }
 
@@ -390,6 +901,80 @@ export class ReferenceManager {
     await this.save(cur);
   }
 
+  /** The live item numbered `n` (MCP tools address items by number). */
+  private async byNumber(userId: Id, projectId: Id, n: number): Promise<Doc> {
+    this.member(userId, projectId);
+    if (!Number.isInteger(n) || n < 0) throw new ApiError('BAD_REQUEST', { field: 'n' });
+    const row = (await this.deps.accounts.referencesOf(projectId)).find((r) => (r.doc as Doc).ref.seq === n && !(r.doc as Doc).purged && !(r.doc as Doc).ref.deletedAt);
+    if (!row) throw new ApiError('NOT_FOUND', { field: 'n' });
+    return row.doc as Doc;
+  }
+
+  /** The text read_context pages through: a document's (extracted) text, a link's URL, a repo's README and files. */
+  private async textOf(userId: Id, doc: Doc): Promise<string> {
+    const r = doc.ref;
+    if (r.kind === 'link') return `${r.link?.url ?? ''}\n${doc.text ?? ''}`.trim();
+    if (r.kind === 'repo') {
+      const d = await this.get(userId, r.projectId, r.id);
+      const where = `${r.repo?.url ?? r.repo?.path ?? ''}${d.repo?.branch ? ` (${d.repo.branch}${d.repo.commit ? `@${d.repo.commit.sha}` : ''})` : ''}`;
+      return `${where}\n\n# README\n${d.readme ?? '(none)'}\n\n# Files\n${(d.tree ?? []).map((t) => `${t.name}${t.dir ? '/' : ''}`).join('\n')}`;
+    }
+    return doc.text ?? '';
+  }
+
+  async agentList(userId: Id, projectId: Id): Promise<{ items: ContextListItem[] }> {
+    this.member(userId, projectId);
+    const view = this.deps.service.view(userId);
+    const items = (await this.live(projectId)).map(({ ref, text }) => ({
+      n: ref.seq,
+      title: ref.title,
+      kind: ref.brief ? ('brief' as const) : ref.kind,
+      purpose: ref.purpose,
+      needs: ref.needIds.flatMap((id) => (view.needs[id]?.projectId === projectId ? [view.needs[id]!.code] : [])),
+      updatedAt: ref.updatedAt,
+      hasNote: !!ref.hasNote,
+      chars: text?.length ?? 0,
+    }));
+    return { items };
+  }
+
+  async agentRead(userId: Id, projectId: Id, n: number, part: 'text' | 'note', offset = 0, limit = 20_000): Promise<ContextRead> {
+    const doc = await this.byNumber(userId, projectId, n);
+    const full = part === 'note' ? (doc.note ?? '') : await this.textOf(userId, doc);
+    const start = Math.max(0, Math.min(offset, full.length));
+    const size = Math.max(1, Math.min(limit, 50_000));
+    const end = Math.min(full.length, start + size);
+    return { n, title: doc.ref.title, kind: doc.ref.brief ? 'brief' : doc.ref.kind, part, text: full.slice(start, end), offset: start, total: full.length, ...(end < full.length ? { next: end } : {}) };
+  }
+
+  async agentSearch(userId: Id, q: string, projectId?: Id, limit = 20): Promise<{ hits: ContextHit[] }> {
+    const needle = q.trim().toLowerCase();
+    if (!needle) throw new ApiError('BAD_REQUEST', { field: 'q' });
+    const pids = projectId ? [projectId] : [...this.deps.service.readable(userId)];
+    if (projectId) this.member(userId, projectId);
+    const words = needle.split(/\s+/).filter(Boolean);
+    const hits: ContextHit[] = [];
+    const cap = Math.max(1, Math.min(limit, 100));
+    for (const pid of pids) {
+      for (const row of await this.deps.accounts.referencesOf(pid)) {
+        const doc = row.doc as Doc;
+        if (doc.purged || doc.ref.deletedAt) continue;
+        const parts: [ContextHit['part'], string][] = [['title', doc.ref.title], ['purpose', doc.ref.purpose ?? ''], ['text', doc.text ?? ''], ['note', doc.note ?? '']];
+        for (const [part, body] of parts) {
+          const low = body.toLowerCase();
+          // The phrase, else every word somewhere in this part (at the first word's place).
+          let at = low.indexOf(needle);
+          if (at < 0 && words.length > 1 && words.every((w) => low.includes(w))) at = low.indexOf(words[0]!);
+          if (at < 0) continue;
+          const from = Math.max(0, at - 80);
+          hits.push({ projectId: pid, n: doc.ref.seq, title: doc.ref.title, part, offset: at, snippet: `${from > 0 ? '…' : ''}${body.slice(from, at + needle.length + 120).replace(/\s+/g, ' ').trim()}…` });
+          if (hits.length >= cap) return { hits };
+        }
+      }
+    }
+    return { hits };
+  }
+
   /** MCP add_reference: need codes for ids, and a document from the text passed. */
   async agentAdd(userId: Id, req: { projectId: string; kind: unknown; title?: unknown; purpose?: unknown; url?: unknown; path?: unknown; text?: unknown; fileName?: unknown; needCodes?: unknown }): Promise<Reference> {
     this.member(userId, req.projectId);
@@ -443,8 +1028,9 @@ export class ReferenceManager {
     this.deps.cfg.print(`reference ${doc.ref.id}: clone ${repo.url} ${err ? `failed (${err})` : 'ready'}`);
   }
 
-  async update(userId: Id, projectId: Id, id: string, req: { title?: unknown; purpose?: unknown; needIds?: unknown }): Promise<Reference> {
+  async update(userId: Id, projectId: Id, id: string, req: { title?: unknown; purpose?: unknown; needIds?: unknown; why?: unknown }, agent: string | null = null): Promise<Reference> {
     const doc = await this.load(userId, projectId, id);
+    const was = this.metaOf(doc.ref);
     if (req.title !== undefined) {
       if (typeof req.title !== 'string' || !req.title.trim()) throw new ApiError('BAD_REQUEST', { field: 'title' });
       doc.ref.title = req.title.trim().slice(0, 120);
@@ -456,13 +1042,17 @@ export class ReferenceManager {
     }
     if (req.needIds !== undefined) doc.ref.needIds = this.checkNeeds(userId, projectId, req.needIds);
     await this.save(doc);
-    return this.shown(userId, doc.ref);
+    const now = this.metaOf(doc.ref);
+    const why = typeof req.why === 'string' && req.why.trim() ? req.why.trim().slice(0, 200) : undefined;
+    if (JSON.stringify(now) !== JSON.stringify(was)) await this.version(doc, userId, agent, 'meta', 'update', { meta: { before: was, after: now, ...(why ? { why } : {}) } });
+    return this.shown(userId, doc.ref, doc);
   }
 
-  async remove(userId: Id, projectId: Id, id: string): Promise<{ ok: true }> {
+  async remove(userId: Id, projectId: Id, id: string, agent: string | null = null): Promise<{ ok: true }> {
     const doc = await this.load(userId, projectId, id);
     doc.ref.deletedAt = this.now();
     await this.save(doc);
+    await this.version(doc, userId, agent, 'meta', 'remove');
     return { ok: true };
   }
 
@@ -470,6 +1060,7 @@ export class ReferenceManager {
     const doc = await this.load(userId, projectId, id, true);
     delete doc.ref.deletedAt;
     await this.save(doc);
+    await this.version(doc, userId, null, 'meta', 'restore');
     return this.shown(userId, doc.ref);
   }
 

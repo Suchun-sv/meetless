@@ -21,7 +21,7 @@ export interface DueAsk {
   resolve: (picks: Map<string, DuePick> | null) => void;
 }
 
-/** A pending reference (S2's card.nature): it goes in as a reference from its page, not as needs. */
+/** A pending reference (S2's card.nature, 'context' since 参考 became 上下文): it goes in from its page, not as needs. */
 export const isReference = (c: InboxCard): boolean => ['reference', 'context'].includes((c as InboxCard & { nature?: string }).nature ?? '');
 
 /** A pending material 放进 can take in one tap: analysed, no duplicate or conflict, a suggested project, not a reference. */

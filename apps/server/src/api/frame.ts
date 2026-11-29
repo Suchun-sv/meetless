@@ -192,7 +192,7 @@ export interface RouteCtx<K extends ApiName> {
 export type Handler<K extends ApiName> = (ctx: RouteCtx<K>) => Promise<ApiResponse<K>>;
 
 /** Query keys that arrive as numbers when they are plain digits. */
-export const NUMERIC_QUERY: ReadonlySet<string> = new Set(['limit', 'round', 'after', 'rev']);
+export const NUMERIC_QUERY: ReadonlySet<string> = new Set(['limit', 'round', 'after', 'rev', 'offset', 'n', 'from', 'to']);
 
 const MAX_CLIENT_LENGTH = 64;
 
@@ -304,7 +304,7 @@ export function defineRoute<K extends ApiName>(app: FastifyInstance, deps: ApiDe
       const scope = st.p?.projectId;
       if (scope) {
         if (typeof st.req.projectId === 'string' && st.req.projectId !== scope) throw new ApiError('NOT_A_MEMBER');
-        if (name === 'search') st.req.projectId = scope;
+        if (name === 'search' || name === 'context.agentSearch') st.req.projectId = scope;
       }
       const res = await handler({ p: st.p, req: st.req, http, deps } as RouteCtx<K>);
       await record(http, st, null);

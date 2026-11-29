@@ -248,6 +248,43 @@ export interface ApiSpec {
   /** MCP add_reference: a link, a repo (GitHub URL or ~/github path) or a text document, with linked need codes. */
   'references.agentAdd': { req: { projectId: Id; kind: ReferenceKind; title?: string; purpose?: string; url?: string; path?: string; text?: string; fileName?: string; needCodes?: string[] }; res: Reference };
   'references.repos': { req: Record<string, never>; res: { repos: { path: string; name: string; branch: string | null; lastCommitAt: IsoTime | null }[] } };
+  // --- 上下文: the same library under its new name (references.* stay as aliases).
+  'context.list': { req: { projectId: Id; needId?: Id }; res: { references: Reference[]; byNeed: Record<Id, number> } };
+  'context.item': { req: { projectId: Id; referenceId: string }; res: ReferenceDetail };
+  'context.add': { req: { projectId: Id } & ReferenceAddReq; res: Reference };
+  'context.update': { req: { projectId: Id; referenceId: string; title?: string; purpose?: string | null; needIds?: Id[] }; res: Reference };
+  'context.remove': { req: { projectId: Id; referenceId: string }; res: { ok: true } };
+  'context.restore': { req: { projectId: Id; referenceId: string }; res: Reference };
+  'context.deleted': { req: { projectId: Id }; res: { references: DeletedReference[] } };
+  'context.purge': { req: { projectId: Id; referenceId: string }; res: { ok: true } };
+  'context.repos': { req: Record<string, never>; res: { repos: { path: string; name: string; branch: string | null; lastCommitAt: IsoTime | null }[] } };
+  'inbox.addContext': { req: { materialId: string; projectId: Id; needIds?: Id[]; purpose?: string | null; title?: string }; res: { referenceId: string; projectId: Id } };
+  // --- MCP context tools (agent tokens; a project-scoped token reaches its own project only).
+  /** Writes the item's text (`part: 'text'`, editable kinds only) or its 整理版 (`note`): the whole `text`, or `replace` one exact passage. Stored as a version. */
+  'context.editText': { req: { projectId: Id; referenceId: string; part: 'text' | 'note'; text?: string; replace?: { old: string; new: string }; why?: string }; res: { reference: Reference; version: ContextVersionInfo } };
+  /** Newest first. `by`: me, agent (any agent or Claude Code) or all. */
+  'context.versions': { req: { projectId: Id; referenceId: string; by?: 'me' | 'agent' | 'all' }; res: { versions: ContextVersionInfo[] } };
+  /** One version with its text after it and the diff to the previous one (`lines`, and unified `diff`). */
+  'context.version': { req: { projectId: Id; versionId: string }; res: ContextVersionInfo & { after: string | null; diff: string | null; lines: ContextDiffLine[] } };
+  /** Between two versions of the item (by v; default: the newest and the one before), grouped by heading, with changed character ranges. */
+  'context.diff': { req: { projectId: Id; referenceId: string; from?: number; to?: number }; res: ContextDiff };
+  /** `mode: 'to'` (default): back to that version. `undo`: take that change back (to the version before it). Always a new version. */
+  'context.revert': { req: { projectId: Id; versionId?: string; referenceId?: string; v?: number; mode?: 'to' | 'undo' }; res: { reference: Reference; version: ContextVersionInfo; versionId: string } };
+  /** The 上下文简报 [0], four sections. */
+  'context.brief': { req: { projectId: Id }; res: ContextBrief };
+  /** One section's text (a new version of [0]; [0] is made on its first write). */
+  'context.briefUpdate': { req: { projectId: Id; key: BriefKey; text: string; why?: string }; res: ContextBrief };
+  /** The reading page was opened: clears 「Agent 刚改过」 for this user. */
+  'context.markSeen': { req: { projectId: Id; referenceId: string }; res: { ok: true } };
+  /** Who changed which [n] when, newest first (脉络's 「Agent 修改了上下文 [n]」). `before` pages back. */
+  'context.activity': { req: { projectId: Id; before?: IsoTime; limit?: number }; res: { items: ContextVersionInfo[] } };
+  'context.agentUpdate': { req: { projectId: Id; n: number; title?: string; purpose?: string; needCodes?: string[]; why?: string }; res: Reference };
+  'context.agentEdit': { req: { projectId: Id; n: number; part: 'text' | 'note'; text?: string; replace?: { old: string; new: string }; why?: string }; res: { n: number; part: 'text' | 'note'; versionId: string; chars: number } };
+  'context.agentRemove': { req: { projectId: Id; n: number }; res: { ok: true } };
+  'context.agentAdd': { req: ApiSpec['references.agentAdd']['req']; res: Reference };
+  'context.agentList': { req: { projectId: Id }; res: { items: ContextListItem[] } };
+  'context.agentRead': { req: { projectId: Id; n: number; part?: 'text' | 'note'; offset?: number; limit?: number }; res: ContextRead };
+  'context.agentSearch': { req: { q: string; projectId?: Id; limit?: number }; res: { hits: ContextHit[] } };
   'inbox.settings': { req: Record<string, never>; res: InboxSettings };
   'inbox.setSettings': { req: { analyzer: InboxAnalyzer }; res: InboxSettings };
 }
@@ -255,6 +292,8 @@ export interface ApiSpec {
 export type InboxRemoveMode = 'hide' | 'undo';
 
 export type ReferenceKind = 'doc' | 'link' | 'repo';
+/** What MCP context tools report: `brief` is the project's 上下文简报 (number 0). */
+export type ContextKind = ReferenceKind | 'brief';
 
 export interface Reference {
   id: string;
@@ -267,6 +306,18 @@ export interface Reference {
   purpose: string | null;
   /** The purpose was prefilled by the AI. */
   purposeAuto?: boolean;
+  /** The project's 上下文简报 (seq 0, kind doc, at most one): read and written over MCP; not in references.list. */
+  brief?: true;
+  /** It has a 整理版 (a markdown version people and agents maintain; the original never changes). */
+  hasNote?: boolean;
+  /** Its text itself can be edited (md, txt, a link's note, the brief); PDF, docx and repos only through the 整理版. */
+  textEditable?: boolean;
+  /** When the 整理版 last changed. */
+  noteUpdatedAt?: IsoTime;
+  /** An agent changed it in the last 24 h and this user has not opened it since (「Agent 刚改过」). */
+  agentChangedUnseen?: boolean;
+  /** The list badge: agentEdited (as above) wins over digestUpdated (the 整理版 changed since this user last opened it). */
+  badge?: { kind: 'agentEdited' | 'digestUpdated'; at: IsoTime; by?: ContextActor };
   /** How it came in: the 参考 page, the 需求 inbox, the project chat, an agent over MCP. */
   via?: 'upload' | 'inbox' | 'chat' | 'mcp';
   /** Linked needs (deleted ones drop out). */
@@ -299,11 +350,136 @@ export interface Reference {
 /** references.get extras: a document's text; a repo's README (first 40 lines) and its top two levels of files (`name` is the path). */
 export interface ReferenceDetail extends Reference {
   text?: string;
+  /** The 整理版 (markdown). */
+  note?: string;
+  /** Reading aids (generated; points and anchors need the model, blocks and toc do not). */
+  digest?: ContextDigest;
   readme?: string;
   tree?: { name: string; dir: boolean; note?: string }[];
 }
 
 export type DeletedReference = Reference & { deletedAt: IsoTime; purgeAt: IsoTime };
+
+/** Who wrote: a person, Claude Code (a project session or the user's own), or another agent. */
+export interface ContextActor {
+  kind: 'agent' | 'cc' | 'user';
+  id?: Id;
+  name: string;
+  /** The agent's client name (MCP), e.g. claude-code. */
+  client?: string;
+}
+
+export interface ContextVersionInfo {
+  id: string;
+  /** Its number among the item's versions, 1 = first (the newest has the highest). */
+  v: number;
+  /** The previous version of the same part, if any. */
+  prevVersionId: string | null;
+  versionId: string;
+  actor: ContextActor;
+  /** One line, e.g. 「整理版 +3 −1 行」 or 「用途改为 …」. */
+  summary: string;
+  /** Why, as the writer said (MCP `why`, optional). */
+  why?: string;
+  plus: number;
+  minus: number;
+  referenceId: string;
+  n: number;
+  title: string;
+  at: IsoTime;
+  userId: Id;
+  byName: string;
+  /** The agent's name (MCP client) when an agent wrote it; null for a person. */
+  agent: string | null;
+  part: 'text' | 'note' | 'meta';
+  action: 'add' | 'edit' | 'update' | 'remove' | 'restore' | 'revert';
+  /** Lines added and removed (text and 整理版 writes). */
+  added: number;
+  removed: number;
+  /** Detail changes: the fields before and after. */
+  meta?: { before?: Record<string, unknown>; after?: Record<string, unknown>; from?: string };
+}
+
+export interface ContextDigest {
+  /** Bumped each time it is generated again. */
+  v: number;
+  by: ContextActor;
+  at: IsoTime;
+  model: string | null;
+  /** Of the 整理版 when there is one, else of the text. */
+  of: 'text' | 'note';
+  /** 3 to 5 key points; anchor is a block id, offset a character offset into that text. */
+  points: { text: string; needIds?: Id[]; needId?: Id; anchor?: string; offset?: number }[];
+  toc: { title: string; level: number; anchor: string; offset: number }[];
+  /** Paragraphs, headings and quotes with their offsets; needIds where a passage bears on a need. */
+  blocks: { id: string; kind: 'h' | 'p' | 'quote'; level?: number; text: string; offset: number; needIds?: Id[] }[];
+  /** Passage → needs, as character ranges. */
+  anchors: { blockId: string; offset: number; length: number; needIds: Id[] }[];
+}
+
+export type BriefKey = 'background' | 'constraints' | 'decisions' | 'status';
+
+/** The project's 上下文简报 [0]. `v` 0 and empty texts while it was never written. */
+export interface ContextBrief {
+  referenceId: string | null;
+  v: number;
+  by: ContextActor | null;
+  at: IsoTime | null;
+  sections: { key: BriefKey; title: string; text: string; by: ContextActor | null; at: IsoTime | null; refs: number[]; needIds: Id[] }[];
+}
+
+export interface ContextDiffLine {
+  op: ' ' | '+' | '-';
+  text: string;
+  /** Changed character ranges [start, end) inside a + or - line. */
+  marks?: [number, number][];
+}
+
+export interface ContextDiff {
+  from: number;
+  to: number;
+  actor: ContextActor;
+  at: IsoTime;
+  why?: string;
+  plus: number;
+  minus: number;
+  part: 'text' | 'note' | 'meta';
+  sections: { title: string; lines: ContextDiffLine[] }[];
+}
+
+export interface ContextListItem {
+  n: number;
+  title: string;
+  kind: ContextKind;
+  purpose: string | null;
+  needs: string[];
+  updatedAt: IsoTime;
+  hasNote: boolean;
+  /** A document's text length in characters (what read_context pages through). */
+  chars: number;
+}
+
+export interface ContextRead {
+  n: number;
+  title: string;
+  kind: ContextKind;
+  /** `text`: the item itself (a document's text, extracted for PDF and docx; a link's URL and note; a repo's README and files). `note`: its 整理版. */
+  part: 'text' | 'note';
+  text: string;
+  offset: number;
+  total: number;
+  /** Where the next page starts; absent at the end. */
+  next?: number;
+}
+
+export interface ContextHit {
+  projectId: Id;
+  n: number;
+  title: string;
+  part: 'title' | 'purpose' | 'text' | 'note';
+  offset: number;
+  snippet: string;
+}
 
 /**
  * doc: `blobHash` (uploaded first) + `fileName` (md, txt, pdf, docx) + `mediaType`; link: `url` (http/https);
@@ -496,8 +672,8 @@ export interface InboxMaterial {
   committed?: (InboxCommitSummary & { at: IsoTime }) | null;
   /** Set while it is in 最近删除. */
   deletedAt?: IsoTime;
-  /** The analyzer's call: things to do, or material to consult (absent = need). */
-  nature?: 'need' | 'reference';
+  /** The analyzer's call: things to do, or material to consult (上下文; 'reference' is its earlier name, never sent now). Absent = need. */
+  nature?: 'need' | 'context' | 'reference';
   /** For a reference: what it would be added as, in the suggested project (routing.candidates[0]); the other candidates are 「也可以加到」. */
   reference?: { kind: ReferenceKind; title: string; purpose: string | null; source?: string; suggestedNeeds: { needId: Id; reason?: string }[] };
   /** Who analysed it; `fallbackReason` when Claude Code was tried and DeepSeek finished (「这次用 DeepSeek 分析」). */
@@ -520,7 +696,7 @@ export interface InboxCard {
   counts: { items: number; projects: number; duplicates: number; conflicts: number };
   projectIds: Id[];
   committed?: { projectIds: Id[]; count: number; reference?: { referenceId: string; projectId: Id } };
-  nature?: 'need' | 'reference';
+  nature?: 'need' | 'context' | 'reference';
   error?: { code: string; message: string };
   /** The top AI-suggested projects, with one line each. */
   suggestions?: { projectId: Id; reason: string }[];

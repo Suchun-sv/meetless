@@ -14,10 +14,13 @@ import { holdWebFile, type PickedFile } from '../../inputs/ui/files';
 import { useFileDrop, type Dropped } from './drop';
 import { asRefError, refErrorText, useOpenReference } from './actions';
 import { NeedCode, ReadOnlyBadge, SeqLabel } from './bits';
+import { badgeOf, useBrief, type Badge } from '../model/context';
+import { BriefCard } from './BriefCard';
+import { BadgeTag } from './ctxBits';
 import { AddReferenceSheet, LinkNeedsRefSheet, PurposeSheet } from './RefSheets';
 
 /** The ⋯ menu and its two edit sheets, shared by the list and the detail page. */
-export function useReferenceMenu(projectId: Id, onRemoved?: () => void) {
+export function useReferenceMenu(projectId: Id, onRemoved?: () => void, extra?: (r: Reference) => { label: string; testID?: string; onPress: () => void }[]) {
   const { t, errorText, notify } = useApp();
   const client = useReferencesClient();
   const open = useOpenReference();
@@ -43,6 +46,7 @@ export function useReferenceMenu(projectId: Id, onRemoved?: () => void) {
         items={
           menu
             ? [
+                ...(extra ? extra(menu).map((x) => ({ ...x, onPress: () => (setMenu(null), x.onPress()) })) : []),
                 { label: t('ref.open'), testID: 'ref-m-open', onPress: () => (setMenu(null), open(menu)) },
                 { label: t('ref.editPurpose'), testID: 'ref-m-purpose', onPress: () => (setMenu(null), setEditing({ ref: menu, what: 'purpose' })) },
                 { label: t('ref.link'), testID: 'ref-m-needs', onPress: () => (setMenu(null), setEditing({ ref: menu, what: 'needs' })) },
@@ -74,6 +78,7 @@ export function ReferencesScreen() {
   useHeaderActions(phone ? [{ icon: 'plus', label: t('ref.add'), testID: 'ref-add', onPress: () => setAdding(true) }] : []);
 
   const refs = bySeq(data?.references ?? []);
+  const brief = useBrief(projectId);
 
   // Web and desktop: drop files anywhere on the page to add them (one sheet for the whole drop).
   const { notify } = useApp();
@@ -108,11 +113,17 @@ export function ReferencesScreen() {
             {errorText(error)}
           </Text>
         ) : null}
+        {brief.brief ? <BriefCard projectId={projectId} brief={brief.brief} refs={refs} /> : null}
         {refs.length > 0 ? (
-          <View style={st.info}>
-            <Icon name="info" size={14} />
-            <Text size="xs" color="textTertiary" style={{ flex: 1 }}>
-              {t('ref.info', { n: refs.length })}
+          <View style={st.secH}>
+            <Text size="base" weight="semibold" color="textSecondary">
+              {`${t('nav.references')}  `}
+              <Text size="base" color="textTertiary">
+                {t('ctx.count', { n: refs.length })}
+              </Text>
+            </Text>
+            <Text size="xs" color="textTertiary" numberOfLines={1} style={{ flexShrink: 1, textAlign: 'right' }}>
+              {t('ctx.rw')}
             </Text>
           </View>
         ) : null}
@@ -123,8 +134,8 @@ export function ReferencesScreen() {
           </View>
         ) : null}
         <View style={{ marginTop: 6 }}>
-          {refs.map((r) => (
-            <RefRow key={r.id} r={r} projectId={projectId} onOpen={() => go({ view: 'references', projectId, focusId: r.id })} onMore={() => menu.openMenu(r)} />
+          {refs.map((r, i) => (
+            <RefRow key={r.id} r={r} badge={badgeOf(r, i)} projectId={projectId} onOpen={() => go({ view: 'references', projectId, focusId: r.id })} onMore={() => menu.openMenu(r)} />
           ))}
         </View>
         <DeletedSection projectId={projectId} />
@@ -152,7 +163,7 @@ export function ReferencesScreen() {
   );
 }
 
-function RefRow({ r, projectId, onOpen, onMore }: { r: Reference; projectId: Id; onOpen: () => void; onMore: () => void }) {
+function RefRow({ r, badge, projectId, onOpen, onMore }: { r: Reference; badge?: Badge; projectId: Id; onOpen: () => void; onMore: () => void }) {
   const { live, t, fmtDay } = useApp();
   const codes = needCodes(live, projectId, r);
   const state = r.repo?.state;
@@ -181,15 +192,18 @@ function RefRow({ r, projectId, onOpen, onMore }: { r: Reference; projectId: Id;
             {t('ref.noPurpose')}
           </Text>
         )}
-        {codes.length === 0 ? (
+        {codes.length === 0 && !badge ? (
           <Text size="xs" color="textTertiary" style={{ marginTop: 6 }}>
             {t('ref.unlinked')}
           </Text>
         ) : (
           <View style={st.links}>
-            <Text size="xs" color="textTertiary">
-              {t('ref.linked')}
-            </Text>
+            {badge ? <BadgeTag badge={badge} /> : null}
+            {codes.length > 0 && !badge ? (
+              <Text size="xs" color="textTertiary">
+                {t('ref.linked')}
+              </Text>
+            ) : null}
             {codes.map((c) => (
               <NeedCode key={c.id} projectId={projectId} id={c.id} code={c.code} />
             ))}
@@ -265,6 +279,7 @@ const st = StyleSheet.create({
   head: { flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[5] },
   pad: { paddingHorizontal: space[5] },
   info: { flexDirection: 'row', alignItems: 'flex-start', gap: 6, paddingHorizontal: space[5], paddingTop: 10, paddingBottom: 2 },
+  secH: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: space[3], paddingHorizontal: space[5], paddingTop: space[5] },
   row: { flexDirection: 'row', alignItems: 'flex-start', columnGap: 6, paddingVertical: space[3], paddingLeft: space[4], paddingRight: space[2], borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.hairline },
   links: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 5, marginTop: 6 },
   more: { width: 30, height: 30, alignItems: 'center', justifyContent: 'center' },

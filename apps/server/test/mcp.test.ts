@@ -157,6 +157,13 @@ describe('MCP over Streamable HTTP at /mcp', () => {
       propose_need: await call(c, 'propose_need', { projectId: p, kind: 'ext', title: 'Export to Excel as well', why: 'Asked in review' }),
       set_verdict: await call(c, 'set_verdict', { projectId: p, code: 'H1', status: 'testing', verdict: 'Measuring list load time now' }),
       add_reference: await call(c, 'add_reference', { projectId: p, kind: 'link', url: 'https://example.com/spec', purpose: 'The CSV spec', needCodes: ['N1'] }),
+      add_context: await call(c, 'add_context', { projectId: p, kind: 'doc', title: 'CSV notes', text: '# CSV notes\n\nTwelve columns.', needCodes: ['N1'] }),
+      list_context: await call(c, 'list_context', { projectId: p }),
+      read_context: await call(c, 'read_context', { projectId: p, n: 1 }),
+      search_context: await call(c, 'search_context', { q: 'spec', projectId: p }),
+      update_context: await call(c, 'update_context', { projectId: p, n: 1, purpose: 'The CSV spec page' }),
+      edit_context_text: await call(c, 'edit_context_text', { projectId: p, n: 2, part: 'note', text: '# Notes\n\nTwelve columns, UTF-8.' }),
+      remove_context: await call(c, 'remove_context', { projectId: p, n: 1 }),
     };
     for (const t of MCP_TOOLS) expect(results[t].isError, `${t}: ${textOf(results[t])}`).toBeFalsy();
 

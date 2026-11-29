@@ -10,6 +10,7 @@ import type {
   CcSessionRow,
   InboxRow,
   ReferenceRow,
+  ContextVersionRow,
   BlobMetaStore,
   DerivationRow,
   DerivationStore,
@@ -147,6 +148,23 @@ const MIGRATIONS: string[] = [
      doc jsonb not null
    );
    create index ml_references_project on ml_references (project_id, created_at);`,
+  // 上下文 versions: every write to an item's text, 整理版 or details (not an event).
+  `create table ml_context_versions (
+     id text primary key,
+     ref_id text not null,
+     project_id text not null,
+     seq int not null,
+     at timestamptz not null,
+     user_id text not null,
+     agent text,
+     part text not null,
+     action text not null,
+     after text,
+     diff text,
+     meta jsonb
+   );
+   create index ml_context_versions_ref on ml_context_versions (ref_id, at desc);
+   create index ml_context_versions_project on ml_context_versions (project_id, at desc);`,
 ];
 
 const MIGRATION_LOCK = 7_211_001;
@@ -636,6 +654,34 @@ export class PgAccountStore implements AccountStore {
 
   async deleteReference(id: string): Promise<void> {
     await this.pool.query(`delete from ${this.t}.ml_references where id = $1`, [id]);
+  }
+
+  private cv(x: { id: string; ref_id: string; project_id: string; seq: number; at: Date; user_id: string; agent: string | null; part: string; action: string; after: string | null; diff: string | null; meta: unknown }): ContextVersionRow {
+    return { id: x.id, refId: x.ref_id, projectId: x.project_id, seq: x.seq, at: x.at.toISOString(), userId: x.user_id, agent: x.agent, part: x.part as ContextVersionRow['part'], action: x.action as ContextVersionRow['action'], after: x.after, diff: x.diff, meta: x.meta };
+  }
+
+  async putContextVersion(r: ContextVersionRow): Promise<void> {
+    await this.pool.query(
+      `insert into ${this.t}.ml_context_versions (id, ref_id, project_id, seq, at, user_id, agent, part, action, after, diff, meta) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
+      [r.id, r.refId, r.projectId, r.seq, r.at, r.userId, r.agent, r.part, r.action, r.after, r.diff, r.meta === undefined ? null : JSON.stringify(r.meta)],
+    );
+  }
+
+  async contextVersion(id: string): Promise<ContextVersionRow | null> {
+    const r = await this.pool.query(`select * from ${this.t}.ml_context_versions where id = $1`, [id]);
+    return r.rows[0] ? this.cv(r.rows[0]) : null;
+  }
+
+  async contextVersions(refId: string): Promise<ContextVersionRow[]> {
+    const r = await this.pool.query(`select * from ${this.t}.ml_context_versions where ref_id = $1 order by at desc, id desc`, [refId]);
+    return r.rows.map((x) => this.cv(x));
+  }
+
+  async contextActivity(projectId: Id, limit: number, before?: IsoTime): Promise<ContextVersionRow[]> {
+    const r = before
+      ? await this.pool.query(`select * from ${this.t}.ml_context_versions where project_id = $1 and at < $2 order by at desc, id desc limit $3`, [projectId, before, limit])
+      : await this.pool.query(`select * from ${this.t}.ml_context_versions where project_id = $1 order by at desc, id desc limit $2`, [projectId, limit]);
+    return r.rows.map((x) => this.cv(x));
   }
 
   async userSettings(userId: Id): Promise<Record<string, unknown> | null> {

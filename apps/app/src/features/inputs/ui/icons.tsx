@@ -3,7 +3,7 @@ import type { ArtifactKind } from '@meetless/core';
 import { colors } from '@/theme';
 
 /** Lucide line icons used by A4's phone screens (24 grid, stroke 2), drawn with react-native-svg. */
-export type IconName = 'notebook-pen' | 'git-branch' | 'file-text' | 'presentation' | 'chevron-right' | 'plus' | 'link' | 'ellipsis' | 'lock' | 'terminal' | 'folder' | 'info' | 'file-code';
+export type IconName = 'notebook-pen' | 'git-branch' | 'file-text' | 'presentation' | 'chevron-right' | 'plus' | 'link' | 'ellipsis' | 'lock' | 'terminal' | 'folder' | 'info' | 'file-code' | 'list';
 
 const PATHS: Record<IconName, string[]> = {
   'notebook-pen': [
@@ -21,6 +21,7 @@ const PATHS: Record<IconName, string[]> = {
   plus: ['M5 12h14', 'M12 5v14'],
   link: ['M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71', 'M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71'],
   ellipsis: [],
+  list: ['M3 12h.01', 'M3 18h.01', 'M3 6h.01', 'M8 12h13', 'M8 18h13', 'M8 6h13'],
   lock: ['M7 11V7a5 5 0 0 1 10 0v4'],
   terminal: ['m4 17 6-6-6-6', 'M12 19h8'],
   folder: ['M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'],
