@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { readUriBytes } from '@/features/inputs/ui/files';
+import { FileReadError, holdWebFile, readUriBytes } from '@/features/inputs/ui/files';
 import { useApp } from '@/state';
 import { addMaterial, type AddSource, type ApiFn } from '../model/api';
 import { watchMaterial } from '../model/watch';
@@ -23,12 +23,17 @@ const mediaTypeOf = (name: string, given?: string | null): string => {
 };
 
 /**
- * A picked file's bytes: the browser's File on the web, else A4's readUriBytes (expo-file-system first:
- * fetch() on an iOS file:// URI with CJK or spaces fails like a network error). A read that fails
- * throws FileReadError (FILE_READ), shown as 「读取文件失败（…）」.
+ * A picked file's bytes, read right after the pick and held from then on (A4's rule): a File from
+ * iCloud, a sync folder or a download folder can go stale (NotReadableError) if read later. The web
+ * holds the browser File; native reads the URI (expo-file-system first: fetch() on an iOS file:// URI
+ * with CJK or spaces fails like a network error). A failed read throws FileReadError (FILE_READ).
  */
 async function bytesOf(uri: string, file?: File | null): Promise<Uint8Array> {
-  if (Platform.OS === 'web' && file) return new Uint8Array(await file.arrayBuffer());
+  if (Platform.OS === 'web' && file) {
+    const held = await holdWebFile(file, file.name);
+    if (!held.bytes) throw new FileReadError(held.readError ?? 'FILE_READ');
+    return held.bytes;
+  }
   return new Uint8Array(await readUriBytes(uri));
 }
 
@@ -88,7 +93,7 @@ export function useInboxInput() {
       } catch (e) {
         // A picked file that could not be read (FileReadError), or anything else thrown on the way.
         const x = e as { code?: string; message?: string };
-        if (x.code === 'FILE_READ') notify('error', t('inb.readFail', { m: x.message ?? '' }));
+        if (x.code === 'FILE_READ') notify('error', t('ref.err.readNow'));
         else fail(x.code ?? 'ERROR');
       } finally {
         setBusy(false);
@@ -164,9 +169,14 @@ export function useInboxInput() {
       if (busy || files.length === 0) return;
       setBusy(true);
       try {
+        // Read them all now, before the first upload: a later read of file 2+ can find it stale.
+        const held = await Promise.all(files.map((f) => holdWebFile(f, f.name)));
+        if (held.some((h) => !h.bytes)) notify('error', t('ref.err.readNow'));
         const ids: string[] = [];
-        for (const f of files) {
-          const id = await addBytes('drop', new Uint8Array(await f.arrayBuffer()), f.name, mediaTypeOf(f.name, f.type));
+        for (let i = 0; i < files.length; i++) {
+          const bytes = held[i]!.bytes;
+          if (!bytes) continue;
+          const id = await addBytes('drop', bytes, files[i]!.name, mediaTypeOf(files[i]!.name, files[i]!.type));
           if (id) ids.push(id);
         }
         if (ids.length === 1) open(ids[0]!);

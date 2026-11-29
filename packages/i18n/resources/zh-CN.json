@@ -1431,6 +1431,5 @@
   "ref.err.offline": "网络断开，稍后重试",
   "ref.err.upload": "上传失败（{m}）",
   "ref.err.unexpected": "出错了（{m}）",
-  "inb.readFail": "读取文件失败（{m}）",
   "ref.err.readNow": "读取文件失败，请把文件复制到本地（例如桌面）后重新选择"
 }
