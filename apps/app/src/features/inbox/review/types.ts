@@ -70,7 +70,8 @@ export interface ReviewMaterial {
   analyzer?: 'claude-code' | 'deepseek' | string;
   fallbackReason?: string | null;
   /** The analyzer's verdict: a reference (参考) rather than needs; absent = needs. (`kind` stays the file kind.) */
-  nature?: 'need' | 'reference';
+  /** 'context' since the 参考 → 上下文 rename (S2 still sends 'reference' to older clients). */
+  nature?: 'need' | 'reference' | 'context';
   reference?: { kind: 'doc' | 'link' | 'repo'; title: string; purpose: string | null; source?: string; suggestedNeeds: { needId: string; reason?: string }[] } | null;
   committed?: { batchId: string; at: string; projectIds: string[]; created: number; merged: number; changedDue: number; undoUntil: string; /** Added as a reference (参考) instead of needs. */ reference?: { referenceId: string; projectId: string } } | null;
 }

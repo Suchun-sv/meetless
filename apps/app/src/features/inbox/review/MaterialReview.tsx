@@ -804,7 +804,7 @@ export function MaterialReview({
   }
 
   // ---------------------------------------------------------------- 参考 (the analyzer says it is a reference)
-  const ref = m.nature === 'reference' && m.reference ? m.reference : null;
+  const ref = (m.nature === 'reference' || m.nature === 'context') && m.reference ? m.reference : null;
   if (ref && !asNeeds) {
     const rpid = refProject ?? m.routing?.candidates[0]?.projectId ?? '';
     const purpose = refPurpose ?? ref.purpose ?? '';

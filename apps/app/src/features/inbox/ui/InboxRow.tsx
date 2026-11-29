@@ -70,7 +70,7 @@ export function PendingRow({ c, edit, selected, onPress, onLongPress, onMore, on
             {sourceShort(t, c)}
           </Text>
           <Text size="sm" weight="medium" numberOfLines={1} style={styles.fixed}>
-            {(c as InboxCard & { nature?: string }).nature === 'reference' ? t('v4.refNature') : t('inb.items', { n: c.counts.items })}
+            {['reference', 'context'].includes((c as InboxCard & { nature?: string }).nature ?? '') ? t('v4.refNature') : t('inb.items', { n: c.counts.items })}
           </Text>
           {first && (
             <>
