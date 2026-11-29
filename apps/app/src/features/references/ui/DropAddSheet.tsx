@@ -5,24 +5,25 @@ import { Button, Sheet, Text, TextField } from '@/components/ui';
 import { useApp } from '@/state';
 import { colors, radius, space } from '@/theme';
 import { Icon } from '../../inputs/ui/icons';
+import type { PickedFile } from '../../inputs/ui/files';
 import { referencesChanged, useReferencesClient } from '../model/client';
 import { sizeText } from '../model/view';
 import { asRefError, refErrorText, uploadDocFile } from './actions';
 
-type Row = { file: File; purpose: string; state: 'idle' | 'busy' | 'done' | 'error'; error?: string };
+type Row = { file: PickedFile; purpose: string; state: 'idle' | 'busy' | 'done' | 'error' | 'unreadable'; error?: string };
 
 /**
  * The add sheet for files dropped on the 参考 page: one row per file with its own purpose (left
  * empty, the server prefills it), one shared set of linked needs, and one button that uploads and
  * adds them in order. A file that fails keeps its row with the reason; the rest go through.
  */
-export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; files: File[]; onClose: () => void }) {
+export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; files: PickedFile[]; onClose: () => void }) {
   const { live, t, bridge, errorText, notify } = useApp();
   const client = useReferencesClient();
-  const [rows, setRows] = useState<Row[]>(() => files.map((file) => ({ file, purpose: '', state: 'idle' })));
+  const [rows, setRows] = useState<Row[]>(() => files.map((file): Row => (file.bytes ? { file, purpose: '', state: 'idle' } : { file, purpose: '', state: 'unreadable', error: t('ref.err.readNow') })));
   const [needIds, setNeedIds] = useState<Id[]>([]);
   const [busy, setBusy] = useState(false);
-  useEffect(() => setRows(files.map((file) => ({ file, purpose: '', state: 'idle' }))), [files]);
+  useEffect(() => setRows(files.map((file): Row => (file.bytes ? { file, purpose: '', state: 'idle' } : { file, purpose: '', state: 'unreadable', error: t('ref.err.readNow') }))), [files]); // eslint-disable-line react-hooks/exhaustive-deps
   const needs = projectNeeds(live, projectId).sort((a, b) => Number(isOpen(b)) - Number(isOpen(a)) || a.code.localeCompare(b.code, undefined, { numeric: true }));
   const set = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));
 
@@ -31,10 +32,10 @@ export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; fil
     let ok = 0;
     for (let i = 0; i < rows.length; i++) {
       const r = rows[i]!;
-      if (r.state === 'done') continue;
+      if (r.state === 'done' || r.state === 'unreadable') continue;
       set(i, { state: 'busy', error: undefined });
       try {
-        const doc = await uploadDocFile(bridge, { name: r.file.name, size: r.file.size, arrayBuffer: () => r.file.arrayBuffer() });
+        const doc = await uploadDocFile(bridge, r.file);
         await client.add(projectId, { kind: 'doc', ...doc, purpose: r.purpose.trim() || undefined, needIds });
         set(i, { state: 'done' });
         ok++;
@@ -49,12 +50,12 @@ export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; fil
       notify('info', t('ref.drop.added', { n: ok }));
     }
     setRows((rs) => {
-      if (rs.every((x) => x.state === 'done')) onClose();
+      if (rs.every((x) => x.state === 'done' || x.state === 'unreadable') && rs.some((x) => x.state === 'done')) onClose();
       return rs;
     });
   };
 
-  const left = rows.filter((r) => r.state !== 'done').length;
+  const left = rows.filter((r) => r.state === 'idle' || r.state === 'error' || r.state === 'busy').length;
   return (
     <Sheet
       open
@@ -71,7 +72,7 @@ export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; fil
               {noDots(r.file.name)}
             </Text>
             <Text size="xs" color="textTertiary">
-              {sizeText(t as never, r.file.size) ?? ''}
+              {sizeText(t as never, r.file.size ?? 0) ?? ''}
             </Text>
             {r.state === 'done' ? (
               <Text size="xs" color="success">
@@ -89,7 +90,7 @@ export function DropAddSheet({ projectId, files, onClose }: { projectId: Id; fil
               </Text>
             </View>
           </View>
-          <TextField testID="ref-drop-purpose" value={r.purpose} onChangeText={(v) => set(i, { purpose: v })} placeholder={t('ref.f.purposePh')} editable={r.state !== 'done' && !busy} style={st.fi} error={r.error ?? null} />
+          <TextField testID="ref-drop-purpose" value={r.purpose} onChangeText={(v) => set(i, { purpose: v })} placeholder={t('ref.f.purposePh')} editable={r.state !== 'done' && r.state !== 'unreadable' && !busy} style={st.fi} error={r.error ?? null} />
         </View>
       ))}
       {needs.length > 0 ? (

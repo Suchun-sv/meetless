@@ -10,6 +10,7 @@ import { REFERENCES_MODE, referencesChanged, useReferences, useReferencesClient 
 import type { DeletedReference, Reference } from '../model/types';
 import { bySeq, DOC_NAME, metaParts, needCodes } from '../model/view';
 import { DropAddSheet } from './DropAddSheet';
+import { holdWebFile, type PickedFile } from '../../inputs/ui/files';
 import { useFileDrop, type Dropped } from './drop';
 import { asRefError, refErrorText, useOpenReference } from './actions';
 import { NeedCode, ReadOnlyBadge, SeqLabel } from './bits';
@@ -77,13 +78,14 @@ export function ReferencesScreen() {
   // Web and desktop: drop files anywhere on the page to add them (one sheet for the whole drop).
   const { notify } = useApp();
   const root = useRef<View>(null);
-  const [dropped, setDropped] = useState<File[] | null>(null);
+  const [dropped, setDropped] = useState<PickedFile[] | null>(null);
   const onDrop = useCallback(
     ({ files, folders }: Dropped) => {
       const ok = files.filter((f) => DOC_NAME.test(f.name) && f.size > 0);
       const skipped = files.length - ok.length + folders;
       if (skipped > 0) notify('error', t('ref.drop.skip', { n: skipped }));
-      if (ok.length > 0) setDropped(ok);
+      // Read every file now, before the sheet opens: the File handle may go stale while it is open.
+      if (ok.length > 0) void Promise.all(ok.map((f) => holdWebFile(f, f.name))).then(setDropped);
     },
     [notify, t],
   );

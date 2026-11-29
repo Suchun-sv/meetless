@@ -63,6 +63,10 @@ export function InputsScreen({ inputId, paraId }: { inputId?: string; paraId?: s
   const onImport = async () => {
     const f = await pickFile(null);
     if (!f) return;
+    if (!f.bytes) {
+      notify('error', t('ref.err.readNow'));
+      return;
+    }
     setImporting(f.name);
     notify('info', t('in.importing', { name: noDots(f.name) }));
     const bytes = new Uint8Array(await f.arrayBuffer());

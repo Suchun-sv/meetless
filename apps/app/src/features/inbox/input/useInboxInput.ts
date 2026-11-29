@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import * as DocumentPicker from 'expo-document-picker';
 import * as ImagePicker from 'expo-image-picker';
-import { File as FsFile } from 'expo-file-system';
+import { readUriBytes } from '@/features/inputs/ui/files';
 import { useApp } from '@/state';
 import { addMaterial, type AddSource, type ApiFn } from '../model/api';
 import { watchMaterial } from '../model/watch';
@@ -22,12 +22,14 @@ const mediaTypeOf = (name: string, given?: string | null): string => {
   )[ext] ?? 'application/octet-stream';
 };
 
+/**
+ * A picked file's bytes: the browser's File on the web, else A4's readUriBytes (expo-file-system first:
+ * fetch() on an iOS file:// URI with CJK or spaces fails like a network error). A read that fails
+ * throws FileReadError (FILE_READ), shown as 「读取文件失败（…）」.
+ */
 async function bytesOf(uri: string, file?: File | null): Promise<Uint8Array> {
-  if (Platform.OS === 'web') {
-    if (file) return new Uint8Array(await file.arrayBuffer());
-    return new Uint8Array(await (await fetch(uri)).arrayBuffer());
-  }
-  return new FsFile(uri).bytes();
+  if (Platform.OS === 'web' && file) return new Uint8Array(await file.arrayBuffer());
+  return new Uint8Array(await readUriBytes(uri));
 }
 
 function fromBase64(b64: string): Uint8Array {
@@ -83,11 +85,16 @@ export function useInboxInput() {
       try {
         const id = await f();
         if (id) open(id);
+      } catch (e) {
+        // A picked file that could not be read (FileReadError), or anything else thrown on the way.
+        const x = e as { code?: string; message?: string };
+        if (x.code === 'FILE_READ') notify('error', t('inb.readFail', { m: x.message ?? '' }));
+        else fail(x.code ?? 'ERROR');
       } finally {
         setBusy(false);
       }
     },
-    [busy, open],
+    [busy, open, notify, t, fail],
   );
 
   const sendText = useCallback(

@@ -1430,5 +1430,7 @@
   "ref.err.read": "Could not read the file ({m})",
   "ref.err.offline": "You are offline; try again later",
   "ref.err.upload": "Upload failed ({m})",
-  "ref.err.unexpected": "Something went wrong ({m})"
+  "ref.err.unexpected": "Something went wrong ({m})",
+  "inb.readFail": "Couldn't read the file ({m})",
+  "ref.err.readNow": "Could not read the file. Copy it to a local folder (e.g. the Desktop) and choose it again."
 }

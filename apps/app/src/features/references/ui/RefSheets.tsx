@@ -139,7 +139,13 @@ export function AddReferenceSheet({ open, projectId, onClose }: { open: boolean;
 
       {kind === 'doc' ? (
         <View style={{ gap: space[1] }}>
-          <Pressable testID="ref-pick-file" accessibilityRole="button" onPress={() => void pickFile([...DOC_TYPES]).then((f) => f && setFile(f))} style={st.drop}>
+          <Pressable testID="ref-pick-file" accessibilityRole="button" onPress={() =>
+              void pickFile([...DOC_TYPES]).then((f) => {
+                if (!f) return;
+                setFile(f.bytes ? f : null);
+                setErr(f.bytes ? null : { field: 'file', text: t('ref.err.readNow') });
+              })
+            } style={st.drop}>
             <Icon name="file-text" size={16} />
             <Text size="base" color={file ? 'text' : 'textTertiary'} numberOfLines={1} style={{ flex: 1 }}>
               {file ? noDots(file.name) : t('ref.f.file')}
