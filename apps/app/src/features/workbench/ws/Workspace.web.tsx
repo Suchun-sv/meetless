@@ -74,7 +74,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     const t = setInterval(() => setTick(Date.now()), 15_000);
     return () => clearInterval(t);
   }, [satellite]);
-  const detached = satellite ? [] : detachedPanes(prefs, projectId, Math.max(tick, Date.now() - 1000));
+  const detached = satellite ? [] : detachedPanes(prefs, Math.max(tick, Date.now() - 1000));
   const links = useMemo(() => data?.links ?? [], [data]);
   const map = useLinkMap(links);
   const base = useMemo(() => reconcile(links, data?.layout ?? null), [links, data?.layout]);
@@ -333,7 +333,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   };
   const detach = (i: number) => {
     setMaxed(null);
-    wsPrefs.detach(projectId, i);
+    wsPrefs.detach(i);
     window.open(`/ws/${encodeURIComponent(projectId)}/${i}`, `ws-${projectId}-${i}`, 'popup,width=1100,height=900');
   };
   /** Gleeok's window buttons: maximize / restore, move to a new window; in a pane's own window, merge back. */

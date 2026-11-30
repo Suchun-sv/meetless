@@ -171,9 +171,13 @@ export function useLinkMap(links: WorkLink[]) {
  * windows through localStorage and its storage event.
  */
 const WS_KEY = 'meetless.ws';
-/** detached: project → pane index → when its window last said it is open (a heartbeat, so a crashed window gives the pane back). */
-type WsPrefs = { collapsedBars: string[]; focusExpand: boolean; detached: Record<string, Record<string, number>> };
-let prefs: WsPrefs = { collapsedBars: [], focusExpand: false, detached: {} };
+/**
+ * slots: pane index → when its own window last said it is open (a heartbeat, so a crashed window gives
+ * the pane back). As in Gleeok, a window owns a slot, not a project's pane: it shows that pane of
+ * `current`, the project the main window's workspace is on.
+ */
+type WsPrefs = { collapsedBars: string[]; focusExpand: boolean; slots: Record<string, number>; current: string | null };
+let prefs: WsPrefs = { collapsedBars: [], focusExpand: false, slots: {}, current: null };
 const readPrefs = () => {
   try {
     if (Platform.OS === 'web' && typeof localStorage !== 'undefined') prefs = { ...prefs, ...JSON.parse(localStorage.getItem(WS_KEY) ?? '{}') };
@@ -202,13 +206,15 @@ function setPrefs(f: (p: WsPrefs) => WsPrefs) {
 export const wsPrefs = {
   toggleBar: (paneId: string) => setPrefs((p) => ({ ...p, collapsedBars: p.collapsedBars.includes(paneId) ? p.collapsedBars.filter((x) => x !== paneId) : [...p.collapsedBars, paneId] })),
   toggleFocus: () => setPrefs((p) => ({ ...p, focusExpand: !p.focusExpand })),
-  detach: (projectId: string, i: number) => setPrefs((p) => ({ ...p, detached: { ...p.detached, [projectId]: { ...(Array.isArray(p.detached[projectId]) ? {} : p.detached[projectId]), [i]: Date.now() } } })),
-  attach: (projectId: string, i: number) =>
+  detach: (i: number) => setPrefs((p) => ({ ...p, slots: { ...(p.slots ?? {}), [i]: Date.now() } })),
+  attach: (i: number) =>
     setPrefs((p) => {
-      const cur = { ...(Array.isArray(p.detached[projectId]) ? {} : p.detached[projectId]) };
-      delete cur[i];
-      return { ...p, detached: { ...p.detached, [projectId]: cur } };
+      const slots = { ...(p.slots ?? {}) };
+      delete slots[i];
+      return { ...p, slots };
     }),
+  /** The main window's workspace project (its pane windows follow it). */
+  setCurrent: (projectId: string) => prefs.current !== projectId && setPrefs((p) => ({ ...p, current: projectId })),
 };
 export function useWsPrefs(): WsPrefs {
   return useSyncExternalStore(
@@ -221,11 +227,9 @@ export function useWsPrefs(): WsPrefs {
   );
 }
 
-/** Pane indexes of the project now in a window of their own (heard from in the last 30 s). */
-export function detachedPanes(p: WsPrefs, projectId: string, now: number): number[] {
-  const d = p.detached[projectId];
-  if (!d || Array.isArray(d)) return [];
-  return Object.entries(d)
-    .filter(([, at]) => now - at < 30_000)
+/** Pane indexes now in a window of their own (heard from in the last 30 s). */
+export function detachedPanes(p: WsPrefs, now: number): number[] {
+  return Object.entries(p.slots ?? {})
+    .filter(([, at]) => typeof at === 'number' && now - at < 30_000)
     .map(([i]) => Number(i));
 }

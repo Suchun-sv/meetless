@@ -15,7 +15,7 @@ import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
-import { layer, matchShortcut, useLayer, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
+import { layer, matchShortcut, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
 import { MeetlessRail } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { useApp } from '@/state';
@@ -92,6 +92,10 @@ function Wide({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (eff !== 'full' && pid) setRecent((r) => (r[0] === pid ? r : [pid, ...r.filter((x) => x !== pid)].slice(0, 3)));
   }, [eff, pid]);
+  // Pane windows (拆到新窗口) show this project's pane.
+  useEffect(() => {
+    if (pid) wsPrefs.setCurrent(pid);
+  }, [pid]);
   const now = useRef({ pid, eff });
   now.current = { pid, eff };
   useEffect(() => {
