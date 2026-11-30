@@ -5,7 +5,7 @@ import type { Id } from '@meetless/core';
 import { Sheet, Text } from '@/components/ui';
 import { useApp } from '@/state';
 import { colors, fontFor, hasCjk, radius, space } from '@/theme';
-import { CcInput, CcOpening, CcThread } from '../cc/CcPanel';
+import { CcInput, CcThread } from '../cc/CcPanel';
 import { ModeRow } from '../cc/CcDock';
 import { getMode, setMode, type ChatMode } from '../cc/model';
 import { useCcAvailable } from '../cc/useCcAvailable';
@@ -142,8 +142,8 @@ export function AgentSheet({ scope, onDash, open, onClose }: { scope: 'home' | I
     return (
       <Sheet open={open} onClose={onClose} height={AGENT_SHEET_HEIGHT} header={header} fixedBody>
         <View style={styles.ccBody}>
-          {s.needsOpening ? <CcOpening onOpen={s.open} /> : <CcThread s={s} style={styles.thread} />}
-          {!s.needsOpening && <CcInput projectId={scope} s={s} autoFocus={open} />}
+          <CcThread s={s} style={styles.thread} />
+          <CcInput projectId={scope} s={s} autoFocus={open} ask={s.needsOpening} onOpen={s.open} />
         </View>
       </Sheet>
     );

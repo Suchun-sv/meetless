@@ -277,7 +277,8 @@ function runApp(): void {
       // The workspace's app-level shortcuts work with the focus inside a page too (Gleeok's
       // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
       guest.on('before-input-event', (ev, input) => {
-        if (input.type !== 'keyDown') return;
+        // Never touch a key while an input method is composing (Chinese, Japanese, Korean).
+        if (input.type !== 'keyDown' || input.isComposing || input.key === 'Process') return;
         const mac = process.platform === 'darwin';
         if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return;
         const c = input.code;

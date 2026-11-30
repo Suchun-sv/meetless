@@ -9,6 +9,8 @@ export interface LayoutInfo {
   phone: boolean;
   /** Wide enough for a side pane next to the content. */
   wide: boolean;
+  /** A region laid out as a phone inside a wide window (the workbench side panel): sheets stay in it. */
+  frame?: { left: number; top: number; width: number; bottom: number };
 }
 
 /** A region that lays out as if the window were this (the workbench side panel renders the phone UI). */

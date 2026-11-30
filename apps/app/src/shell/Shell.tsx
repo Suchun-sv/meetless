@@ -168,7 +168,8 @@ function Wide({ children }: { children: ReactNode }) {
   );
 }
 
-const SIDE_LAYOUT = { phone: true, wide: false, width: 420 };
+/** The side panel's place in the window (rail 56, card margins 8): its sheets open inside it. */
+const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: 56, top: 8, width: 420, bottom: 8 } };
 
 const styles = StyleSheet.create({
   col: { flex: 1, backgroundColor: colors.sidebar },

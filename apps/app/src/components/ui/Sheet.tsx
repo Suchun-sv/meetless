@@ -32,7 +32,7 @@ export interface SheetProps {
  * screens a centred dialog. Tapping the scrim or ✕ calls `onClose`.
  */
 export function Sheet({ open, onClose, title, header, children, footer, onBack, backLabel, height = 'auto', width = 520, fixedBody }: SheetProps) {
-  const { phone } = useLayout();
+  const { phone, frame } = useLayout();
   const insets = useSafeAreaInsets();
   const { height: winH } = useWindowDimensions();
   const t = useT();
@@ -46,7 +46,10 @@ export function Sheet({ open, onClose, title, header, children, footer, onBack, 
   );
   return (
     <Modal visible={open} transparent animationType={phone ? 'slide' : 'fade'} onRequestClose={onClose}>
-      <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={[styles.root, phone ? [styles.rootPhone, { paddingTop: insets.top + space[2] }] : styles.rootWide]}>
+      <KeyboardAvoidingView
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        style={[styles.root, phone ? [styles.rootPhone, { paddingTop: insets.top + space[2] }] : styles.rootWide, phone && frame ? [styles.inFrame, frame] : null]}
+      >
         <Pressable accessibilityLabel={t('close')} style={StyleSheet.absoluteFill} onPress={onClose}>
           <View style={styles.scrim} />
         </Pressable>
@@ -97,6 +100,8 @@ const styles = StyleSheet.create({
   root: { flex: 1 },
   rootPhone: { justifyContent: 'flex-end' },
   rootWide: { justifyContent: 'center', alignItems: 'center', padding: space[6] },
+  /** In the workbench side panel: the sheet and its scrim cover the panel only. */
+  inFrame: { position: 'absolute', flex: 0, borderRadius: 12, overflow: 'hidden' },
   scrim: { flex: 1, backgroundColor: colors.scrim },
   panel: { backgroundColor: colors.bg, ...shadow.lg },
   // flexShrink: with the keyboard up the sheet gets shorter instead of sliding under the status bar.
