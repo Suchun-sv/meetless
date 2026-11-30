@@ -127,9 +127,22 @@ function Wide({ children }: { children: ReactNode }) {
       }
     };
     window.addEventListener('keydown', onKey);
+    // IME in the workspace pages (macOS): when the window loses the focus (a click into a page, the
+    // IME candidate window, another app), a Meetless button or tab still holding the document focus
+    // would get it back on re-activation and cancel the composition in the page. Drop it; text fields
+    // keep theirs. (The pane windows, where nothing else holds the focus, never had the problem.)
+    const onBlur = () => {
+      const a = document.activeElement as HTMLElement | null;
+      if (!a || a === document.body || a.tagName === 'WEBVIEW' || a.tagName === 'IFRAME') return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable) return;
+      console.info(`[ws-focus] drop ${a.tagName.toLowerCase()}${a.getAttribute('data-testid') ? `#${a.getAttribute('data-testid')}` : ''}`);
+      a.blur();
+    };
+    window.addEventListener('blur', onBlur);
     return () => {
       offBridge();
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('blur', onBlur);
     };
   }, [bridge]);
   // workbench-v4: the sidebar sits on the canvas, the page is a white card (like a workspace pane).
