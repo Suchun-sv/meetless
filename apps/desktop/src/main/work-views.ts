@@ -98,13 +98,10 @@ export function installWorkViews(opts: {
       map = m;
       byWin.set(win.id, m);
       const id = win.id;
-      // The renderer reloaded (a hot update, a theme change): its pages start over with it.
+      // The renderer reloaded (a hot update, a theme change): the pages are hidden, not closed; the new
+      // renderer's first sync takes back the ones it still shows (same ids) and closes the rest.
       sender.on('did-navigate', () => {
-        for (const en of m.values()) {
-          if (!win.isDestroyed()) win.contentView.removeChildView(en.view);
-          if (!en.view.webContents.isDestroyed()) en.view.webContents.close();
-        }
-        m.clear();
+        for (const en of m.values()) en.view.setVisible(false);
         covered.delete(id);
       });
       win.on('closed', () => {

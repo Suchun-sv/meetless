@@ -16,7 +16,12 @@ export const PANE_NAMES = ['AI区', '草稿区', '产出区'];
 export const MAX_PANES = 3;
 
 export function useWorkbench(projectId: Id | null) {
-  const { api } = useApp();
+  const { api: apiNow } = useApp();
+  // The app context's `api` is a new function on every sync update: read it through a ref, or each
+  // update would refetch and, clearing the data meanwhile, unmount (reload) every page of the workspace.
+  const apiRef = useRef(apiNow);
+  apiRef.current = apiNow;
+  const api = useCallback(((name: string, input: Record<string, unknown>) => (apiRef.current as unknown as RawApi)(name, input)) as unknown as typeof apiNow, []);
   const [data, setData] = useState<Workbench | null>(null);
   const [error, setError] = useState<string | null>(null);
   const reload = useCallback(async () => {
@@ -27,10 +32,13 @@ export function useWorkbench(projectId: Id | null) {
       setError(null);
     } else setError(r.code);
   }, [api, projectId]);
+  const shownFor = useRef<Id | null>(null);
   useEffect(() => {
-    setData(null);
+    // Cleared only when the project changes; a refetch keeps the pages up.
+    if (shownFor.current !== projectId) setData(null);
+    shownFor.current = projectId;
     void reload();
-  }, [reload]);
+  }, [reload, projectId]);
   const saveOwn = useCallback(
     async (links: (WorkLinkInput & { id?: string })[]): Promise<{ error: string } | { data: Workbench }> => {
       if (!projectId) return { error: 'BAD_REQUEST' };

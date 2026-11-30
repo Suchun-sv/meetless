@@ -267,9 +267,19 @@ export class HotUpdater {
     return join(this.o.hotDir, commit, 'dist', 'renderer', 'index.html');
   }
 
-  /** After a reload into `commit`'s renderer: nothing is pending any more. */
+  /**
+   * After a reload into `commit`'s renderer: that build is the one running now (a reload-only update has
+   * the same main and preload), so the next check does not offer it again. It used to: the callout came
+   * back right after the reload, and each click reloaded the window again.
+   */
   applied(commit: string): void {
-    if (this.st.pending?.commit === commit) this.st = { running: this.st.running, pending: null };
+    try {
+      const built = JSON.parse(readFileSync(join(this.o.hotDir, commit, 'dist', 'build.json'), 'utf8')) as BuildInfo;
+      if (built.commit === commit) (this.o as { running: BuildInfo }).running = built;
+    } catch {
+      /* keeps the old record: at worst the callout shows once more */
+    }
+    if (this.st.pending?.commit === commit) this.st = { running: commit, pending: null };
     this.o.onChange?.(this.state);
   }
 }
