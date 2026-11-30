@@ -224,6 +224,18 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
       }
     });
   });
+  // Diagnostics (IME in the desktop webview): every focus move in the window goes to the desktop log.
+  useEffect(() => {
+    if (!active) return;
+    const d = (t: EventTarget | null) => {
+      const e = t as HTMLElement | null;
+      if (!e || !e.tagName) return String(t);
+      return `${e.tagName.toLowerCase()}${e.getAttribute?.('data-testid') ? `#${e.getAttribute('data-testid')}` : ''}${e.className && typeof e.className === 'string' ? `.${e.className.split(' ')[0]}` : ''}`;
+    };
+    const onIn = (e: FocusEvent) => console.info(`[ws-focus] in ${d(e.target)} from ${d(e.relatedTarget)}`);
+    document.addEventListener('focusin', onIn, true);
+    return () => document.removeEventListener('focusin', onIn, true);
+  }, [active]);
   // An iframe taking focus blurs the window: the pane it sits in becomes the focused one.
   useEffect(() => {
     if (!active) return;
@@ -452,7 +464,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
               )}
               {!isNew && !code && cur && !collapsed ? <PaneBar key={cur.id} state={st} fallbackUrl={cur.url} frame={() => frames.current[cur.id] ?? null} /> : null}
               <div className="ws-content" ref={(el) => void (contentEls.current[p.id] = el)}>
-                {isNew && ready ? <NewTab links={links} here={p.tabs} onOpen={(id) => openHere(i, id)} onAdd={(u) => addLink(i, u)} onRemove={removeLink} /> : null}
+                {isNew && ready ? <NewTab focus={active && !!adding[p.id]} links={links} here={p.tabs} onOpen={(id) => openHere(i, id)} onAdd={(u) => addLink(i, u)} onRemove={removeLink} /> : null}
                 {!isNew && cur && st?.failed ? (
                   <div className="ws-asleep">
                     <p className="title">打不开 {st.failed.host}</p>
@@ -562,7 +574,12 @@ function PaneBar({ state, fallbackUrl, frame }: { state: FrameState | undefined;
   );
 }
 
-function NewTab({ links, here, onOpen, onAdd, onRemove }: { links: WorkLink[]; here: string[]; onOpen: (id: string) => void; onAdd: (url: string) => Promise<boolean>; onRemove: (id: string) => void }) {
+/**
+ * The new-tab page. Its field takes the focus only when the user opened it (+): an empty pane, or a
+ * background project's workspace mounting, must never move the focus (on macOS that cancels the IME
+ * composition in the page being typed in).
+ */
+function NewTab({ focus, links, here, onOpen, onAdd, onRemove }: { focus: boolean; links: WorkLink[]; here: string[]; onOpen: (id: string) => void; onAdd: (url: string) => Promise<boolean>; onRemove: (id: string) => void }) {
   const [v, setV] = useState('');
   const [bad, setBad] = useState(false);
   const list = links.filter((l) => !here.includes(l.id)).concat(links.filter((l) => here.includes(l.id)));
@@ -570,7 +587,7 @@ function NewTab({ links, here, onOpen, onAdd, onRemove }: { links: WorkLink[]; h
     <div className="ws-newtab">
       <input
         className="search"
-        autoFocus
+        autoFocus={focus}
         value={v}
         placeholder="输入网址"
         spellCheck={false}

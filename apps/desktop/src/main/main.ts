@@ -342,6 +342,12 @@ function runApp(): void {
       (globalThis as { __meetlessHot?: { ready(): void } }).__meetlessHot?.ready();
     });
     win.webContents.on('render-process-gone', (_e, d) => logError('renderer gone', d));
+    // Workspace focus diagnostics from the renderer ([ws-focus] lines only).
+    win.webContents.on('console-message', (...args: unknown[]) => {
+      const ev = args[0] as { message?: string } | undefined;
+      const msg = typeof ev?.message === 'string' ? ev.message : typeof args[2] === 'string' ? (args[2] as string) : '';
+      if (msg.startsWith('[ws-focus]')) log(msg.slice(0, 200));
+    });
     // The Expo renderer's route is its path: kept as it changes, saved when the window closes.
     win.webContents.on('did-navigate', (_e, url) => rememberRoute(url));
     win.webContents.on('did-navigate-in-page', (_e, url, isMainFrame) => {
