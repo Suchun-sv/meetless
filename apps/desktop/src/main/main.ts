@@ -233,6 +233,8 @@ function runApp(): void {
             minWidth: 400,
             minHeight: 300,
             title: 'Meetless',
+            // Gleeok's satellite: the traffic lights on the 40px tab row.
+            ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 14, y: 13 } } : {}),
             webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: true },
           },
         };
@@ -322,6 +324,8 @@ function runApp(): void {
       minHeight: 600,
       title: 'Meetless',
       show: !INACTIVE,
+      // workbench-v4 (ChatGPT / Gleeok): no title bar strip; the traffic lights sit on the rail / sidebar.
+      ...(process.platform === 'darwin' ? { titleBarStyle: 'hiddenInset' as const, trafficLightPosition: { x: 18, y: 18 } } : {}),
       webPreferences: {
         preload: join(__dirname, '../preload/preload.cjs'),
         contextIsolation: true,

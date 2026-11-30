@@ -7,7 +7,7 @@ import { Icon, MenuSheet, Text, type IconName, type MenuItem } from '@/component
 import { displayName, todayCount, useApp } from '@/state';
 import { colors, radius, scheme } from '@/theme';
 import { projectDeadline } from '@/shell/projectDeadline';
-import { layer, PRIMARY, useLayer } from './model';
+import { layer, MAC_INSET, PRIMARY, RAIL_W, useLayer } from './model';
 
 /*
  * The Meetless layer over the workspace (workbench-v3): the 60px rail (W1), the 420 side panel (W2,
@@ -158,7 +158,7 @@ export function LayerSwitch() {
 }
 
 const styles = StyleSheet.create({
-  rail: { width: 56, backgroundColor: colors.sidebar, alignItems: 'center', paddingTop: 10, paddingBottom: 12, gap: 2, zIndex: 4 },
+  rail: { width: RAIL_W, backgroundColor: colors.sidebar, alignItems: 'center', paddingTop: MAC_INSET ? 44 : 10, paddingBottom: 12, gap: 2, zIndex: 4 },
   logoBox: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   logo: { width: 26, height: 26, borderRadius: 7, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
   proj: {

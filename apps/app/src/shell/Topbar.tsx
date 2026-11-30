@@ -52,7 +52,7 @@ export function Topbar({ onMenu, layerSwitch }: { onMenu?: () => void; layerSwit
   const rejected = snapshot.outbox.filter((o) => o.status === 'rejected');
   return (
     <View>
-      <View style={styles.bar}>
+      <View style={styles.bar} testID="topbar">
         {onMenu ? (
           <Pressable testID="menu" accessibilityRole="button" onPress={onMenu} hitSlop={8} style={styles.menu}>
             <Text size="sm" weight="medium" tight>

@@ -15,7 +15,7 @@ import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
-import { layer, matchShortcut, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
+import { injectDragCss, layer, MAC_INSET, matchShortcut, RAIL_W, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
 import { MeetlessRail } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { useApp } from '@/state';
@@ -146,9 +146,10 @@ function Wide({ children }: { children: ReactNode }) {
     };
   }, [bridge]);
   // workbench-v4: the sidebar sits on the canvas, the page is a white card (like a workspace pane).
+  injectDragCss();
   const full = (
     <>
-      <View style={styles.sidebarV4}>
+      <View style={[styles.sidebarV4, MAC_INSET && { paddingTop: 30 }]} testID="sidebar-shell">
         <Sidebar />
       </View>
       <View style={[styles.card, styles.mainCard]}>
@@ -182,7 +183,7 @@ function Wide({ children }: { children: ReactNode }) {
 }
 
 /** The side panel's place in the window (rail 56, card margins 8): its sheets open inside it. */
-const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: 56, top: 8, width: 420, bottom: 8 } };
+const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: RAIL_W, top: 8, width: 420, bottom: 8 } };
 
 const styles = StyleSheet.create({
   col: { flex: 1, backgroundColor: colors.sidebar },

@@ -233,3 +233,23 @@ export function detachedPanes(p: WsPrefs, now: number): number[] {
     .filter(([, at]) => typeof at === 'number' && now - at < 30_000)
     .map(([i]) => Number(i));
 }
+
+/** macOS desktop: the window has no title bar (hiddenInset); the rail is wider for the traffic lights. */
+export const MAC_INSET =
+  Platform.OS === 'web' && typeof window !== 'undefined' && (window as unknown as { meetlessShell?: { host?: string; platform?: string } }).meetlessShell?.host === 'electron' &&
+  (window as unknown as { meetlessShell?: { platform?: string } }).meetlessShell?.platform === 'darwin';
+export const RAIL_W = MAC_INSET ? 72 : 56;
+
+/** Where the window can be dragged by (no title bar): the rail, the sidebar, the top bar, the tab rows. */
+let dragCss = false;
+export function injectDragCss() {
+  if (dragCss || !MAC_INSET || typeof document === 'undefined') return;
+  dragCss = true;
+  const el = document.createElement('style');
+  el.textContent = `
+[data-testid="meetless-rail"],[data-testid="sidebar-shell"],[data-testid="topbar"],.ws-tabs,.ws-peek{-webkit-app-region:drag}
+[data-testid="meetless-rail"] *,[data-testid="sidebar-shell"] *,[data-testid="topbar"] *,.ws-tabs>*{-webkit-app-region:no-drag}
+.ws-root.satellite .ws-tabs{padding-left:80px}
+`;
+  document.head.appendChild(el);
+}

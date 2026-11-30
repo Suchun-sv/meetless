@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useApp } from '@/state';
-import { useWsPrefs, wsPrefs } from '@/features/workbench/model';
+import { injectDragCss, useWsPrefs, wsPrefs } from '@/features/workbench/model';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 
 export default function WorkspacePaneWindow() {
@@ -32,6 +32,7 @@ export default function WorkspacePaneWindow() {
     const name = live.projects[pid]?.name;
     if (name) document.title = `${name} · ${['AI区', '草稿区', '产出区'][i]}`;
   }, [live, pid, i]);
+  injectDragCss();
   if (!snapshot.session) return null;
   return (
     <View style={{ flex: 1 }}>
