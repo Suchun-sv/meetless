@@ -1,8 +1,8 @@
-/** Gleeok's light theme (styles.css :root + Redesign v2), the workspace layer's own palette. */
+/** The workspace palette: Gleeok's light theme, tuned to workbench-v4 (one language with Meetless: canvas #F3F3F2, white panes). */
 export const ws = {
-  bg: '#ececeb',
+  bg: '#F3F3F2',
   panel: '#ffffff',
-  panel2: '#f3f3f3',
+  panel2: '#F3F3F3',
   line: 'rgba(0,0,0,0.08)',
   text: '#0d0d0d',
   muted: '#8f8f8f',
@@ -12,8 +12,8 @@ export const ws = {
   hover: 'rgba(0,0,0,0.05)',
   press: 'rgba(0,0,0,0.08)',
   focus: '#3f7be0',
-  shadowPane: '0 0 0 1px rgba(0,0,0,0.05), 0 1px 3px rgba(0,0,0,0.05), 0 6px 18px rgba(0,0,0,0.05)',
-  shadowPaneOn: '0 0 0 1px rgba(0,0,0,0.12), 0 2px 6px rgba(0,0,0,0.07), 0 10px 28px rgba(0,0,0,0.09)',
+  shadowPane: '0 0 0 1px rgba(0,0,0,.05), 0 1px 2px rgba(0,0,0,.04)',
+  shadowPaneOn: '0 0 0 1px rgba(0,0,0,.10), 0 2px 6px rgba(0,0,0,.05), 0 8px 24px rgba(0,0,0,.06)',
   font: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', system-ui, sans-serif",
   /** Sizes (px). */
   strip: 40,

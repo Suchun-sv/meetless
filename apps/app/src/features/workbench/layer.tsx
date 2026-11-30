@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { useState } from 'react';
+import { Platform, Pressable, StyleSheet, View } from 'react-native';
 import { useRouter, type Href } from 'expo-router';
 import { projectNeeds, type Id } from '@meetless/core';
 import { sidebarModel, topbarModel } from '@renderer/shell/model';
-import { Icon, MenuSheet, Text, type MenuItem } from '@/components/ui';
+import { Icon, MenuSheet, Text, type IconName, type MenuItem } from '@/components/ui';
 import { displayName, todayCount, useApp } from '@/state';
 import { colors, radius } from '@/theme';
 import { projectDeadline } from '@/shell/projectDeadline';
@@ -24,7 +24,6 @@ const abbr = (name: string) => {
   if (latin && /^[A-Za-z]/.test(name)) return latin.join('').slice(0, 2).toUpperCase();
   return [...name.replace(/\s/g, '')].slice(0, 1).join('');
 };
-const shortName = (name: string) => (name.length > 7 ? `${name.slice(0, 7)}` : name);
 
 /** Opens a page in the side panel (the phone UI next to the workspace), or full. */
 function useGo() {
@@ -56,7 +55,7 @@ function daysText(t: ReturnType<typeof useApp>['t'], n: number | null): string {
   return t('wb.r.left', { n });
 }
 
-/** W1: the collapsed Meetless layer. */
+/** W1 (workbench-v4): the collapsed Meetless layer, a narrow ChatGPT-like rail on the canvas. */
 export function MeetlessRail({ projectId }: { projectId: Id }) {
   const { live, me, today, t } = useApp();
   const router = useRouter();
@@ -69,41 +68,28 @@ export function MeetlessRail({ projectId }: { projectId: Id }) {
   const projects = sidebarModel(live, me, { view: 'dash', projectId }, today).projects;
   const urgent = dl.daysLeft !== null && dl.daysLeft <= 3;
   const items: MenuItem[] = projects.map((x) => ({ label: x.name, onPress: () => router.navigate(`/p/${encodeURIComponent(x.id)}/board` as Href) }));
-  const mm = dl.round ? dl.round.due.slice(5).replace(/^0/, '').replace('-0', '/').replace('-', '/') : '';
+  const mm = dl.round ? `${Number(dl.round.due.slice(5, 7))}/${Number(dl.round.due.slice(8, 10))}` : '';
+  const board = `/p/${encodeURIComponent(projectId)}/board`;
   return (
     <View style={styles.rail} testID="meetless-rail">
-      <Pressable onPress={() => go('/', 'full')} accessibilityLabel={t('nav.home')} style={styles.logo}>
-        <Text size="sm" weight="semibold" color="textInverse" tight>
-          M
-        </Text>
-      </Pressable>
-      <Pressable onPress={() => setMenu(true)} style={styles.proj} accessibilityLabel={p?.name ?? ''}>
-        <View style={[styles.av, { backgroundColor: avColor(projectId) }]}>
-          <Text size="xs" weight="semibold" color="textInverse" tight>
-            {abbr(p?.name ?? '')}
+      <Pressable onPress={() => go('/', 'full')} accessibilityLabel={t('nav.home')} style={styles.logoBox}>
+        <View style={styles.logo}>
+          <Text style={{ fontSize: 13 }} weight="semibold" color="textInverse" tight>
+            M
           </Text>
         </View>
-        <Text style={styles.lbl} color="textSecondary" numberOfLines={1} tight>
-          {shortName(p?.name ?? '')} ▾
+      </Pressable>
+      <Pressable onPress={() => setMenu(true)} style={styles.proj} accessibilityLabel={p?.name ?? ''}>
+        <Text size="sm" weight="semibold" tight>
+          {abbr(p?.name ?? '')}
         </Text>
       </Pressable>
-      <View style={styles.sep} />
-      {dl.round ? (
-        <Stat onPress={() => go(`/p/${encodeURIComponent(projectId)}/board`)} tone={urgent ? 'urgent' : undefined} num={mm} label={daysText(t, dl.daysLeft)} />
-      ) : null}
-      <Stat onPress={() => go(`/p/${encodeURIComponent(projectId)}/board`)} num={dl.round ? `${dl.done}/${dl.needs.length}` : '—'} label={t('wb.r.needs')} />
+      {dl.round ? <Stat onPress={() => go(board)} tone={urgent ? 'urgent' : undefined} num={mm} label={daysText(t, dl.daysLeft)} /> : null}
+      <Stat onPress={() => go(board)} num={dl.round ? `${dl.done}/${dl.needs.length}` : '—'} label={t('wb.r.needs')} />
       {confirm > 0 ? <Stat onPress={() => go(`/p/${encodeURIComponent(projectId)}/confirm`)} tone="ai" num={String(confirm)} label={t('wb.r.confirm')} /> : null}
       <View style={styles.sep} />
-      <RailBtn on={mode === 'side'} onPress={layer.toggleSide} label={t('wb.r.side')} k={SIDE}>
-        <Text size="sm" tight color={mode === 'side' ? 'text' : 'textSecondary'}>
-          {mode === 'side' ? '⇤' : '⇥'}
-        </Text>
-      </RailBtn>
-      <RailBtn onPress={layer.toggleFull} label={t('wb.r.full')} k={FULL}>
-        <Text size="sm" tight color="textSecondary">
-          ⤢
-        </Text>
-      </RailBtn>
+      <RailIcon on={mode === 'side'} onPress={layer.toggleSide} label={`${t('wb.r.side')} ${SIDE}`} icon="panelLeft" />
+      <RailIcon onPress={layer.toggleFull} label={`${t('wb.r.full')} ${FULL}`} icon="expand" />
       <View style={{ flex: 1 }} />
       <RailIcon onPress={() => go('/inbox')} label={t('wb.r.inbox')} icon="inbox" />
       <RailIcon onPress={() => go('/')} label={t('nav.home')} icon="calendar" badge={todayCount(live, me, today)} />
@@ -118,33 +104,23 @@ export function MeetlessRail({ projectId }: { projectId: Id }) {
 }
 
 function Stat({ num, label, onPress, tone }: { num: string; label: string; onPress: () => void; tone?: 'urgent' | 'ai' }) {
+  const c = tone === 'urgent' ? colors.urgentOrange : tone === 'ai' ? colors.ai : undefined;
   return (
-    <Pressable onPress={onPress} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.stat, tone === 'urgent' && { backgroundColor: colors.urgentOrangeBg }, hovered && tone !== 'urgent' && { backgroundColor: colors.hover }]}>
-      <Text style={[styles.num, tone === 'urgent' && { color: colors.urgentOrange, fontSize: 14 }, tone === 'ai' && { color: colors.ai }]} tight>
+    <Pressable onPress={onPress} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.stat, hovered && { backgroundColor: colors.hover }]}>
+      <Text style={[styles.num, c ? { color: c } : null]} tight>
         {num}
       </Text>
-      <Text style={[styles.lbl, tone === 'urgent' && { color: colors.urgentOrange }]} color="textSecondary" tight numberOfLines={1}>
+      <Text style={[styles.lbl, tone === 'urgent' ? { color: colors.urgentOrange } : null]} color="textTertiary" tight numberOfLines={1}>
         {label}
       </Text>
     </Pressable>
   );
 }
 
-function RailBtn({ children, label, k, onPress, on }: { children: ReactNode; label: string; k: string; onPress: () => void; on?: boolean }) {
+function RailIcon({ icon, label, onPress, badge, on }: { icon: IconName; label: string; onPress: () => void; badge?: number; on?: boolean }) {
   return (
-    <Pressable onPress={onPress} accessibilityLabel={`${label} ${k}`} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.btn, on && { backgroundColor: colors.selected }, hovered && !on && { backgroundColor: colors.hover }]}>
-      {children}
-      <Text style={styles.k} color="textTertiary" tight>
-        {k}
-      </Text>
-    </Pressable>
-  );
-}
-
-function RailIcon({ icon, label, onPress, badge }: { icon: 'inbox' | 'calendar'; label: string; onPress: () => void; badge?: number }) {
-  return (
-    <Pressable onPress={onPress} accessibilityLabel={label} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.ico, hovered && { backgroundColor: colors.hover }]}>
-      <Icon name={icon} size={18} color="textSecondary" />
+    <Pressable onPress={onPress} accessibilityLabel={label} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.ico, on && { backgroundColor: colors.selected }, hovered && !on && { backgroundColor: colors.hover }]}>
+      <Icon name={icon} size={19} color={on ? 'text' : 'textSecondary'} strokeWidth={1.5} />
       {badge ? (
         <View style={styles.badge}>
           <Text style={styles.badgeT} color="textInverse" tight>
@@ -156,62 +132,55 @@ function RailIcon({ icon, label, onPress, badge }: { icon: 'inbox' | 'calendar';
   );
 }
 
-/** W3b: the strip over full Meetless on a project page: switch back to the workspace. */
-export function LayerBar() {
+/** V3: in full screen, the layer switch sits in Meetless's own top bar (a segmented pill). */
+export function LayerSwitch() {
   const { t } = useApp();
   return (
-    <View style={styles.lsw} testID="layer-bar">
-      <Text size="xs" color="textTertiary" style={{ flex: 1 }} tight>
-        {t('wb.l.hint', { k: FULL })}
-      </Text>
-      <View style={styles.seg}>
-        <View style={[styles.segI, styles.segOn]}>
-          <Text size="xs" tight>
-            Meetless
+    <View style={styles.seg} testID="layer-switch">
+      <View style={[styles.segI, styles.segOn]}>
+        <Text size="sm" weight="medium" tight>
+          Meetless
+        </Text>
+      </View>
+      <Pressable onPress={layer.toggleFull} style={styles.segI} testID="layer-to-ws">
+        <Icon name="columns" size={15} color="textSecondary" strokeWidth={1.5} />
+        <Text size="sm" color="textSecondary" tight>
+          {t('wb.l.workspace')}
+        </Text>
+        <View style={styles.kbd}>
+          <Text style={{ fontSize: 11 }} color="textTertiary" tight>
+            {FULL}
           </Text>
         </View>
-        <Pressable onPress={layer.toggleFull} style={styles.segI} testID="layer-to-ws">
-          <Text size="xs" color="textSecondary" tight>
-            {t('wb.l.workspace')}
-          </Text>
-        </Pressable>
-      </View>
-      <View style={{ flex: 1, alignItems: 'flex-end' }}>
-        <Pressable onPress={layer.toggleFull} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.lswR, hovered && { backgroundColor: colors.hover }]}>
-          <View style={styles.wsmini}>
-            {[0, 1, 2].map((i) => (
-              <View key={i} style={styles.wsminiI} />
-            ))}
-          </View>
-          <Text size="xs" color="textSecondary" tight>
-            {t('wb.l.workspace')}
-          </Text>
-        </Pressable>
-      </View>
+      </Pressable>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  rail: { width: 60, backgroundColor: colors.sidebar, alignItems: 'center', paddingTop: 12, paddingBottom: 14, gap: 4, borderRightWidth: 1, borderRightColor: colors.borderStrong, zIndex: 4 },
-  logo: { width: 28, height: 28, borderRadius: 7, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center', marginBottom: 10 },
-  proj: { width: 46, paddingTop: 6, paddingBottom: 5, borderRadius: 9, backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.borderStrong, alignItems: 'center', gap: 3 },
-  av: { width: 26, height: 26, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
-  lbl: { fontSize: 10, lineHeight: 12, maxWidth: 44 },
-  sep: { width: 28, height: 1, backgroundColor: colors.borderStrong, marginVertical: 8 },
-  stat: { width: 48, paddingTop: 6, paddingBottom: 5, borderRadius: 8, alignItems: 'center', gap: 1 },
-  num: { fontSize: 15, fontWeight: '600', lineHeight: 19, fontVariant: ['tabular-nums'] },
-  btn: { width: 44, height: 40, borderRadius: 8, alignItems: 'center', justifyContent: 'center', gap: 1 },
-  k: { fontSize: 9, lineHeight: 11 },
-  ico: { width: 40, height: 34, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
-  badge: { position: 'absolute', top: 2, right: 2, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
-  badgeT: { fontSize: 10, lineHeight: 16, fontWeight: '600' },
+  rail: { width: 56, backgroundColor: colors.sidebar, alignItems: 'center', paddingTop: 10, paddingBottom: 12, gap: 2, zIndex: 4 },
+  logoBox: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
+  logo: { width: 26, height: 26, borderRadius: 7, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
+  proj: {
+    width: 36,
+    height: 36,
+    borderRadius: 8,
+    backgroundColor: colors.bg,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 4,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 0 0 1px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)' } as object) : { borderWidth: 1, borderColor: colors.border }),
+  },
+  stat: { width: 44, paddingTop: 6, paddingBottom: 5, borderRadius: 8, alignItems: 'center', gap: 1 },
+  num: { fontSize: 13, fontWeight: '600', lineHeight: 18, fontVariant: ['tabular-nums'] },
+  lbl: { fontSize: 11, lineHeight: 14 },
+  sep: { width: 20, height: 1, backgroundColor: 'rgba(0,0,0,0.08)', marginVertical: 6 },
+  ico: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  badge: { position: 'absolute', top: 2, right: 1, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.sidebar },
+  badgeT: { fontSize: 10, lineHeight: 12, fontWeight: '600' },
   me: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', marginTop: 6 },
-  lsw: { height: 36, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, backgroundColor: colors.sidebar, borderBottomWidth: 1, borderBottomColor: colors.border },
-  seg: { flexDirection: 'row', padding: 2, borderRadius: radius.md, backgroundColor: colors.surface, gap: 2 },
-  segI: { height: 22, paddingHorizontal: 10, borderRadius: 5, justifyContent: 'center' },
-  segOn: { backgroundColor: colors.bg, borderWidth: 1, borderColor: colors.border },
-  lswR: { flexDirection: 'row', alignItems: 'center', gap: 8, paddingVertical: 3, paddingHorizontal: 8, borderRadius: 6 },
-  wsmini: { flexDirection: 'row', gap: 2, padding: 3, borderRadius: 4, backgroundColor: '#ececeb', borderWidth: 1, borderColor: 'rgba(0,0,0,0.08)' },
-  wsminiI: { width: 9, height: 12, borderRadius: 1, backgroundColor: '#fff' },
+  seg: { flexDirection: 'row', alignItems: 'center', gap: 2, padding: 2, borderRadius: radius.full, backgroundColor: colors.hover },
+  segI: { height: 28, paddingHorizontal: 12, borderRadius: radius.full, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  segOn: { backgroundColor: colors.bg, ...(Platform.OS === 'web' ? ({ boxShadow: '0 0 0 1px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.08)' } as object) : {}) },
+  kbd: { paddingHorizontal: 4, borderRadius: 4, backgroundColor: colors.hover },
 });

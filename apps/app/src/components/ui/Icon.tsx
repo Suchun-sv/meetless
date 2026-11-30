@@ -5,7 +5,9 @@ import { colors, type ColorName } from '@/theme';
 export type IconName =
   | 'calendar' | 'folder' | 'inbox' | 'back' | 'chevron' | 'more' | 'sparkle' | 'send' | 'close' | 'plus' | 'check' | 'down' | 'info'
   // mobile-v2 inbox: material kinds, the input's buttons, and moving an item to another project
-  | 'mail' | 'chat' | 'file' | 'paperclip' | 'camera' | 'image' | 'swap';
+  | 'mail' | 'chat' | 'file' | 'paperclip' | 'camera' | 'image' | 'swap'
+  // workbench-v4 rail: side view, full screen, workspace
+  | 'panelLeft' | 'expand' | 'columns';
 
 export function Icon({ name, size = 22, color = 'text', strokeWidth = 1.6 }: { name: IconName; size?: number; color?: ColorName; strokeWidth?: number }) {
   const c = colors[color];
@@ -41,6 +43,19 @@ export function Icon({ name, size = 22, color = 'text', strokeWidth = 1.6 }: { n
       {name === 'send' && <Path d="M12 19V5M6 11l6-6 6 6" {...p} />}
       {name === 'close' && <Path d="M6 6l12 12M18 6 6 18" {...p} />}
       {name === 'plus' && <Path d="M12 5v14M5 12h14" {...p} />}
+      {name === 'panelLeft' && (
+        <>
+          <Rect x={3.5} y={4} width={17} height={16} rx={2} {...p} />
+          <Path d="M9.5 4v16" {...p} />
+        </>
+      )}
+      {name === 'expand' && <Path d="M15 4h5v5M9 20H4v-5M20 4l-6.5 6.5M4 20l6.5-6.5" {...p} />}
+      {name === 'columns' && (
+        <>
+          <Rect x={3.5} y={4} width={17} height={16} rx={2} {...p} />
+          <Path d="M9.2 4v16M14.8 4v16" {...p} />
+        </>
+      )}
       {name === 'check' && <Path d="M7 12.5l3.2 3.2L17 9" {...p} />}
       {name === 'mail' && (
         <>

@@ -1,28 +1,30 @@
 /**
+ * 2026-11-30 workbench-v4 (ChatGPT-like, one language with the workspace): warm greys made neutral —
+ * canvas (sidebar) #F3F3F2 is the shell, white (bg) the content card, ink 0D / 5D / 8F.
  * Meetless v4 design tokens, ported from apps/desktop/src/renderer/styles/tokens.css (values approved
  * 2026-11-24). Use these, never raw colours. Violet (`ai`, `aiBg`) is reserved for AI and rule output.
  */
 export const colors = {
   // surfaces
-  bg: '#FBFBFA',
-  sidebar: '#F5F4F0',
-  surface: '#F2F1ED',
-  hover: '#EDECE8',
-  selected: '#E7E6E1',
-  scrim: 'rgba(28,27,25,0.22)',
+  bg: '#FFFFFF',
+  sidebar: '#F3F3F2',
+  surface: '#F3F3F3',
+  hover: '#EBEBEA',
+  selected: '#E4E4E3',
+  scrim: 'rgba(0,0,0,0.24)',
   // text
-  text: '#1C1B19',
-  textSecondary: '#787774',
-  textTertiary: '#9B9A96',
+  text: '#0D0D0D',
+  textSecondary: '#5D5D5D',
+  textTertiary: '#8F8F8F',
   textInverse: '#FFFFFF',
   // lines
   border: '#EAEAEA',
-  borderStrong: '#D8D7D3',
-  focus: '#1C1B19',
+  borderStrong: '#D6D6D5',
+  focus: '#0D0D0D',
   /** mobile-v1: 0.5px separators that start at the text (m.css .hair). */
-  hairline: 'rgba(28,27,25,0.12)',
+  hairline: 'rgba(0,0,0,0.10)',
   /** mobile-v1: the translucent tab bar background. */
-  bar: 'rgba(251,251,250,0.92)',
+  bar: 'rgba(255,255,255,0.92)',
   /** mobile-v1: sheets and cards on phones are white over the bg. */
   sheet: '#FFFFFF',
   // AI (violet, AI and rule output only)
@@ -31,8 +33,8 @@ export const colors = {
   // status: dark text on a pastel tint
   info: '#1F6C9F',
   infoBg: '#E7F1F8',
-  success: '#346538',
-  successBg: '#EDF3EC',
+  success: '#2F6B3A',
+  successBg: '#EAF3EB',
   warning: '#956400',
   warningBg: '#FBF3DB',
   danger: '#9F2F2D',
@@ -43,10 +45,10 @@ export const colors = {
   urgentOrange: '#B4541A',
   urgentOrangeBg: '#FBEEE4',
   urgentYellow: '#8F6A00',
-  markGrey: '#B9B8B4',
-  markFar: '#CFCEC9',
+  markGrey: '#B8B8B8',
+  markFar: '#CFCFCF',
   /** Calendar days outside the shown month (mobile-v2). */
-  otherMonth: '#C9C8C4',
+  otherMonth: '#C8C8C8',
   // avatars
   avatar: ['#B07D57', '#5A7DA3', '#A5698A', '#5C8868', '#4D878C', '#8A7657', '#7B8A4B', '#8C8A85'] as const,
 } as const;

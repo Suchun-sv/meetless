@@ -7,6 +7,7 @@ import { colors, layout, radius, space, useLayout } from '@/theme';
 import { AvatarStack, Text } from '@/components/ui';
 import { routeToHref, useApp } from '@/state';
 import { useCurrent } from './useCurrent';
+import { LayerSwitch } from '@/features/workbench/layer';
 
 /** The view title for the first path segment (project sections and global pages). */
 const TITLE: Record<string, MessageKey> = {
@@ -38,7 +39,7 @@ const TITLE: Record<string, MessageKey> = {
  * project's members (opens members) and 「待确认」 with its count; sync state, records the local
  * replay could not apply, and the desktop outbox (queued, rejected with dismiss) as coloured text.
  */
-export function Topbar({ onMenu }: { onMenu?: () => void }) {
+export function Topbar({ onMenu, layerSwitch }: { onMenu?: () => void; layerSwitch?: boolean }) {
   const { live, me, today, t, errorText, snapshot, skipped, bridge } = useApp();
   const router = useRouter();
   const { phone } = useLayout();
@@ -93,6 +94,7 @@ export function Topbar({ onMenu }: { onMenu?: () => void }) {
             </Pressable>
           </>
         ) : null}
+        {layerSwitch && !phone ? <LayerSwitch /> : null}
       </View>
       {skipped.length > 0 || queued > 0 || rejected.length > 0 ? (
         <View style={styles.strip}>
@@ -141,7 +143,7 @@ function NewBuild() {
 }
 
 const styles = StyleSheet.create({
-  bar: { height: layout.topbar, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingHorizontal: space[4], borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.bg },
+  bar: { height: layout.topbar, flexDirection: 'row', alignItems: 'center', gap: space[3], paddingLeft: space[5], paddingRight: space[3], backgroundColor: colors.bg },
   menu: { minHeight: layout.touchMin, justifyContent: 'center', paddingRight: space[1] },
   crumb: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: space[2], minWidth: 0 },
   ask: { borderRadius: radius.md, borderWidth: 1, borderColor: colors.border, paddingHorizontal: space[3], minHeight: 30, justifyContent: 'center' },

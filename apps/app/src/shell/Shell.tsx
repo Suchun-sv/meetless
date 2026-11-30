@@ -16,7 +16,7 @@ import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
 import { layer, matchShortcut, useLayer, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
-import { LayerBar, MeetlessRail } from '@/features/workbench/layer';
+import { MeetlessRail } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { useApp } from '@/state';
 
@@ -128,13 +128,14 @@ function Wide({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', onKey);
     };
   }, [bridge]);
+  // workbench-v4: the sidebar sits on the canvas, the page is a white card (like a workspace pane).
   const full = (
     <>
-      <View style={styles.sidebar}>
+      <View style={styles.sidebarV4}>
         <Sidebar />
       </View>
-      <View style={styles.main}>
-        <Topbar />
+      <View style={[styles.card, styles.mainCard]}>
+        <Topbar layerSwitch={!!pid} />
         <View style={styles.content}>{children}</View>
         <ChatDock />
       </View>
@@ -143,12 +144,11 @@ function Wide({ children }: { children: ReactNode }) {
   return (
     <View style={styles.col}>
       <ReminderSync />
-      {eff === 'full' && pid ? <LayerBar /> : null}
       <View style={styles.row}>
         {eff !== 'full' && pid ? <MeetlessRail projectId={pid} /> : null}
         {/* ⌘\: Meetless as on a phone (mobile-v1/v2), the whole app in a 420 column next to the workspace. */}
         {eff === 'side' ? (
-          <View style={styles.sidePanel} testID="meetless-side">
+          <View style={[styles.card, styles.sidePanel]} testID="meetless-side">
             <LayoutOverride.Provider value={SIDE_LAYOUT}>
               <PhoneBody>{children}</PhoneBody>
             </LayoutOverride.Provider>
@@ -167,11 +167,20 @@ function Wide({ children }: { children: ReactNode }) {
 const SIDE_LAYOUT = { phone: true, wide: false, width: 420 };
 
 const styles = StyleSheet.create({
-  col: { flex: 1, backgroundColor: colors.bg },
+  col: { flex: 1, backgroundColor: colors.sidebar },
   stage: { flex: 1, position: 'relative' },
-  meetless: { zIndex: 5, backgroundColor: colors.bg },
+  meetless: { zIndex: 5, backgroundColor: colors.sidebar },
   gone: { display: 'none' },
-  sidePanel: { width: 420, borderRightWidth: 1, borderRightColor: colors.borderStrong, backgroundColor: colors.bg, zIndex: 3, overflow: 'hidden' },
+  sidePanel: { width: 420, marginVertical: 8, marginRight: 8, zIndex: 3 },
+  /** A white content card on the canvas (workbench-v4 --surface + --sh-pane, radius 12). */
+  card: {
+    backgroundColor: colors.bg,
+    borderRadius: 12,
+    overflow: 'hidden',
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 0 0 1px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.04)' } as object) : { borderWidth: 1, borderColor: colors.border }),
+  },
+  mainCard: { flex: 1, margin: 8, marginLeft: 0 },
+  sidebarV4: { width: layout.sidebar, backgroundColor: colors.sidebar },
   row: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: layout.sidebar, borderRightWidth: 1, borderRightColor: colors.border },
   main: { flex: 1, backgroundColor: colors.bg },
