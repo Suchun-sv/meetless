@@ -280,6 +280,12 @@ function runApp(): void {
       // when the window is activated again (macOS IME candidate window, app switch) the focus goes back
       // into the page and not to the last-clicked Meetless button (that cancelled the IME composition).
       guest.on('focus', () => wc.send(PUSH_CHANNEL, { type: 'wsGuestFocus', id: guest.id }));
+      // Several pages in one window: a click into a page did not always move the native keyboard focus
+      // (and the IME's text input client) to it — keys went right, IME composition went to the page
+      // focused before (electron#13503). Each mouse-down hands the native focus to the page clicked.
+      guest.on('before-mouse-event', (_ev, mouse) => {
+        if (mouse.type === 'mouseDown' && !guest.isFocused()) guest.focus();
+      });
       // The workspace's app-level shortcuts work with the focus inside a page too (Gleeok's
       // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
       guest.on('before-input-event', (ev, input) => {
