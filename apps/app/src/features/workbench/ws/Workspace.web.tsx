@@ -224,18 +224,6 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
       }
     });
   });
-  // Diagnostics (IME in the desktop webview): every focus move in the window goes to the desktop log.
-  useEffect(() => {
-    if (!active) return;
-    const d = (t: EventTarget | null) => {
-      const e = t as HTMLElement | null;
-      if (!e || !e.tagName) return String(t);
-      return `${e.tagName.toLowerCase()}${e.getAttribute?.('data-testid') ? `#${e.getAttribute('data-testid')}` : ''}${e.className && typeof e.className === 'string' ? `.${e.className.split(' ')[0]}` : ''}`;
-    };
-    const onIn = (e: FocusEvent) => console.info(`[ws-focus] in ${d(e.target)} from ${d(e.relatedTarget)}`);
-    document.addEventListener('focusin', onIn, true);
-    return () => document.removeEventListener('focusin', onIn, true);
-  }, [active]);
   // An iframe taking focus blurs the window: the pane it sits in becomes the focused one.
   useEffect(() => {
     if (!active) return;

@@ -134,6 +134,19 @@ export function useLayer() {
   );
 }
 
+/**
+ * The workspaces kept mounted (at most `max`), in a fixed order: a <webview> whose element moves among
+ * its siblings reloads (a flash, and the page starts over), so a project is never moved; when room is
+ * needed the least recently used one leaves.
+ */
+export function keepMounted(order: string[], used: string[], pid: string, max = 3): { order: string[]; used: string[] } {
+  const u = [pid, ...used.filter((x) => x !== pid)];
+  if (order.includes(pid)) return { order, used: u };
+  if (order.length < max) return { order: [...order, pid], used: u };
+  const drop = [...order].sort((a, b) => u.indexOf(b) - u.indexOf(a))[0]!;
+  return { order: order.map((x) => (x === drop ? pid : x)), used: u.filter((x) => x !== drop) };
+}
+
 /** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
 export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand';
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');

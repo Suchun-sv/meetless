@@ -3,7 +3,7 @@ import { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { useLocalSearchParams } from 'expo-router';
 import { useApp } from '@/state';
-import { injectDragCss, useWsPrefs, wsPrefs } from '@/features/workbench/model';
+import { injectDragCss, keepMounted, useWsPrefs, wsPrefs } from '@/features/workbench/model';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 
 export default function WorkspacePaneWindow() {
@@ -12,8 +12,9 @@ export default function WorkspacePaneWindow() {
   const i = Math.max(0, Math.min(2, Number(pane) || 0));
   // Follows the main window: this slot of whichever project its workspace is on (Gleeok's satellites).
   const pid = useWsPrefs().current ?? String(projectId);
-  const [recent, setRecent] = useState<string[]>([]);
-  useEffect(() => setRecent((r) => (r[0] === pid ? r : [pid, ...r.filter((x) => x !== pid)].slice(0, 3))), [pid]);
+  const [kept, setKept] = useState<{ order: string[]; used: string[] }>({ order: [], used: [] });
+  useEffect(() => setKept((k) => (k.used[0] === pid ? k : keepMounted(k.order, k.used, pid))), [pid]);
+  const recent = kept.order;
   // Held while open (a heartbeat every 10 s); given back when the window closes.
   useEffect(() => {
     wsPrefs.detach(i);

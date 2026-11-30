@@ -15,7 +15,7 @@ import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
-import { injectDragCss, layer, MAC_INSET, matchShortcut, RAIL_W, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
+import { injectDragCss, keepMounted, layer, MAC_INSET, matchShortcut, RAIL_W, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
 import { MeetlessRail } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { useApp } from '@/state';
@@ -88,10 +88,12 @@ function Wide({ children }: { children: ReactNode }) {
   }, [cur.projectId]);
   const pid = cur.projectId ?? last;
   const eff = pid ? mode : 'full';
-  const [recent, setRecent] = useState<Id[]>([]);
+  // Mounted workspaces in a fixed order (moving a webview reloads it).
+  const [kept, setKept] = useState<{ order: Id[]; used: Id[] }>({ order: [], used: [] });
   useEffect(() => {
-    if (eff !== 'full' && pid) setRecent((r) => (r[0] === pid ? r : [pid, ...r.filter((x) => x !== pid)].slice(0, 3)));
+    if (eff !== 'full' && pid) setKept((k) => (k.used[0] === pid ? k : keepMounted(k.order, k.used, pid)));
   }, [eff, pid]);
+  const recent = kept.order;
   // Pane windows (拆到新窗口) show this project's pane.
   useEffect(() => {
     if (pid) wsPrefs.setCurrent(pid);
@@ -135,7 +137,6 @@ function Wide({ children }: { children: ReactNode }) {
       const a = document.activeElement as HTMLElement | null;
       if (!a || a === document.body || a.tagName === 'WEBVIEW' || a.tagName === 'IFRAME') return;
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || a.isContentEditable) return;
-      console.info(`[ws-focus] drop ${a.tagName.toLowerCase()}${a.getAttribute('data-testid') ? `#${a.getAttribute('data-testid')}` : ''}`);
       a.blur();
     };
     window.addEventListener('blur', onBlur);
