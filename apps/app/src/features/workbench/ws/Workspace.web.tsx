@@ -5,6 +5,7 @@ import { detachedPanes, kindOf, MAX_PANES, ownLinks, reconcile, useLinkMap, useW
 import { injectWsCss } from './css';
 import { WsIcon } from './icons';
 import { WsFrame, type FrameHandle, type FrameState } from './WsFrame';
+import { setCover } from './views';
 
 /*
  * The workspace layer (workbench-v3 W1), a port of Gleeok's panes: 1–3 cards side by side, each with
@@ -360,6 +361,12 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     return out;
   };
   const busy = drag !== null || resizing;
+  // Desktop: native pages would sit over the drag ghost and drop zones; their screenshots stand in.
+  useEffect(() => {
+    if (!active) return;
+    setCover(`busy:${projectId}`, busy);
+    return () => setCover(`busy:${projectId}`, false);
+  }, [active, busy, projectId]);
 
   return (
     <div className={`ws-root${satellite ? ' satellite' : ''}`} ref={root} data-testid="workspace">
@@ -492,6 +499,8 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
             <WsFrame
               key={gen[id] ?? 0}
               ref={(h) => void (frames.current[id] = h)}
+              frameId={`${projectId}/${id}/${gen[id] ?? 0}`}
+              visible={on}
               url={l.url}
               title={l.label}
               paneId={p.id}

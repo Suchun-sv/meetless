@@ -5,6 +5,7 @@ import { app, BrowserWindow, dialog, ipcMain, net, protocol, session, shell } fr
 import { isWebUrl } from '@meetless/core';
 import { BRIDGE_METHODS, ClientNode, createFileLog, type BridgeEvent, type BridgeMethod, type FileLog, type MeetlessBridge } from '@meetless/client';
 import { invokeChannel, PUSH_CHANNEL } from '../shared/ipc';
+import { installWorkViews } from './work-views';
 import { BUILD_CHANNEL, BUILD_LABEL, BUILD_NOTE } from './build-info';
 import { HotUpdater, type BuildInfo, type Shell } from './hot-update';
 import { installKind, ReleaseUpdater } from './release-updater';
@@ -28,6 +29,19 @@ import { runSmokeChecks } from './smoke-checks';
  */
 const SMOKE = process.env.MEETLESS_SMOKE === '1';
 const INACTIVE = process.env.MEETLESS_LAUNCH_INACTIVE === '1';
+
+/** 工作台 shortcuts from a page (features/workbench/model.ts matchShortcut, on the main side). */
+function wsShortcutName(input: Electron.Input): string | null {
+  const mac = process.platform === 'darwin';
+  if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return null;
+  const c = input.code;
+  if (input.shift && !input.alt && c === 'KeyM') return 'toggleFull';
+  if (!input.shift && !input.alt && c === 'Backslash') return 'toggleSide';
+  if (input.alt && !input.shift && c === 'KeyZ') return 'maximize';
+  if (input.alt && !input.shift && c === 'KeyF') return 'focusExpand';
+  if (!input.shift && !input.alt && /^Digit[123]$/.test(c)) return `pane${c.slice(5)}`;
+  return null;
+}
 
 /** The 工作台 webviews' session: persistent, kept apart from the renderer's. */
 const WORK_PARTITION = 'persist:meetless-work';
@@ -291,21 +305,7 @@ function runApp(): void {
       guest.on('before-input-event', (ev, input) => {
         // Never touch a key while an input method is composing (Chinese, Japanese, Korean).
         if (input.type !== 'keyDown' || input.isComposing || input.key === 'Process') return;
-        const mac = process.platform === 'darwin';
-        if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return;
-        const c = input.code;
-        const name =
-          input.shift && !input.alt && c === 'KeyM'
-            ? 'toggleFull'
-            : !input.shift && !input.alt && c === 'Backslash'
-              ? 'toggleSide'
-              : input.alt && !input.shift && c === 'KeyZ'
-                ? 'maximize'
-                : input.alt && !input.shift && c === 'KeyF'
-                  ? 'focusExpand'
-                : !input.shift && !input.alt && /^Digit[123]$/.test(c)
-                  ? `pane${c.slice(5)}`
-                  : null;
+        const name = wsShortcutName(input);
         if (!name) return;
         ev.preventDefault();
         wc.send(PUSH_CHANNEL, { type: 'wsShortcut', name });
@@ -584,6 +584,13 @@ function runApp(): void {
         }
       });
     }
+    // 工作台 pages as native views (work-views.ts), for our own windows only.
+    installWorkViews({
+      allowed: (wc) => (!!win && wc.id === win.webContents.id) || satellites.has(wc.id),
+      isWebUrl,
+      shortcut: wsShortcutName,
+      log: (m, x) => log(m, x),
+    });
     await createWindow();
     updater.start();
     hot.start();

@@ -1,6 +1,7 @@
-import { createElement, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { createElement, forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { useApp } from '@/state';
 import { ws } from './tokens';
+import { dropView, NATIVE, putView, useShot, viewCmd } from './views';
 
 /**
  * One workspace page. Desktop: a <webview> in its own persistent partition (DOM, so Meetless draws
@@ -43,10 +44,66 @@ const host = (u: string) => {
   }
 };
 
-export const WsFrame = forwardRef<FrameHandle, { url: string; title: string; paneId: string; onState: (s: FrameState) => void; onFocus: () => void; passThrough: boolean }>(function WsFrame(
-  { url, title, paneId, onState, onFocus, passThrough },
-  ref,
-) {
+type FrameProps = { url: string; title: string; paneId: string; frameId: string; visible: boolean; onState: (s: FrameState) => void; onFocus: () => void; passThrough: boolean };
+
+export const WsFrame = forwardRef<FrameHandle, FrameProps>(function WsFrame(props, ref) {
+  return NATIVE ? <NativeFrame {...props} ref={ref} /> : <DomFrame {...props} ref={ref} />;
+});
+
+/**
+ * Desktop (Gleeok's way): the page is a native view in the main process, placed over this box. The box
+ * reports where it is and whether it shows; while the pages are covered it shows the page's screenshot.
+ */
+const NativeFrame = forwardRef<FrameHandle, FrameProps>(function NativeFrame({ url, paneId, frameId, visible, onState, onFocus }, ref) {
+  const box = useRef<HTMLDivElement | null>(null);
+  const shot = useShot(frameId);
+  const cb = useRef({ onState, onFocus });
+  cb.current = { onState, onFocus };
+  const { bridge } = useApp();
+  useImperativeHandle(ref, () => ({
+    back: () => viewCmd(frameId, 'back'),
+    forward: () => viewCmd(frameId, 'forward'),
+    reload: () => viewCmd(frameId, 'reload'),
+    load: (u) => viewCmd(frameId, 'load', u),
+    focus: () => viewCmd(frameId, 'focus'),
+  }));
+  const place = () => {
+    const el = box.current;
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    putView({ id: frameId, url, visible, rect: r.width > 0 && r.height > 0 ? { x: r.left, y: r.top, width: r.width, height: r.height } : null });
+  };
+  useLayoutEffect(place);
+  useEffect(() => {
+    const ro = new ResizeObserver(place);
+    if (box.current) ro.observe(box.current);
+    window.addEventListener('resize', place);
+    return () => {
+      ro.disconnect();
+      window.removeEventListener('resize', place);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [frameId, url, visible]);
+  useEffect(() => () => dropView(frameId), [frameId]);
+  useEffect(
+    () =>
+      bridge.subscribe((ev) => {
+        const e = ev as unknown as { type?: string; id?: string } & Partial<FrameState>;
+        if (e.id !== frameId) return;
+        if (e.type === 'wsView') cb.current.onState({ url: e.url ?? url, canBack: !!e.canBack, canForward: !!e.canForward, failed: e.failed ?? null, crashed: e.crashed ?? null });
+        else if (e.type === 'wsViewFocus') cb.current.onFocus();
+      }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [bridge, frameId],
+  );
+  return (
+    <div ref={box} data-ws-pane={paneId} style={{ position: 'absolute', inset: 0, background: ws.panel }}>
+      {shot ? <img src={shot} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover', objectPosition: 'top left', display: 'block' }} /> : null}
+    </div>
+  );
+});
+
+const DomFrame = forwardRef<FrameHandle, FrameProps>(function DomFrame({ url, title, paneId, onState, onFocus, passThrough }, ref) {
   const el = useRef<HTMLElement | null>(null);
   const [src, setSrc] = useState(url);
   const cb = useRef({ onState, onFocus });

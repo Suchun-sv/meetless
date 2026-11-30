@@ -21,6 +21,13 @@ const bridge: MeetlessBridge = {
 
 contextBridge.exposeInMainWorld('meetless', bridge);
 
+// 工作台 pages as native views (main/work-views.ts): place them, drive them, cover them.
+contextBridge.exposeInMainWorld('meetlessViews', {
+  sync: (frames: unknown) => ipcRenderer.invoke('meetless:ws:sync', frames),
+  cmd: (id: string, action: string, arg?: string) => ipcRenderer.invoke('meetless:ws:cmd', id, action, arg),
+  cover: (step: 'shoot' | 'hide' | 'show') => ipcRenderer.invoke('meetless:ws:cover', step),
+});
+
 // What this host can do beyond the network bridge, for UIs that run on the web too (the Expo app):
 // a button for one of these shows only when it is listed. Plain data, no functions.
 contextBridge.exposeInMainWorld('meetlessShell', {
