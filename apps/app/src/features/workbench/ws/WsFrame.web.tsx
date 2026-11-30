@@ -1,4 +1,5 @@
 import { createElement, forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import { useApp } from '@/state';
 import { ws } from './tokens';
 
 /**
@@ -65,6 +66,25 @@ export const WsFrame = forwardRef<FrameHandle, { url: string; title: string; pan
     },
     focus: () => el.current?.focus(),
   }));
+
+  // Desktop: when the page takes the focus, its <webview> becomes the document's focused element (see
+  // wsGuestFocus in the main process), so re-activating the window gives the focus back to the page.
+  const { bridge } = useApp();
+  useEffect(() => {
+    if (!ELECTRON) return;
+    return bridge.subscribe((ev) => {
+      const e = ev as unknown as { type?: string; id?: number };
+      const w = el.current as (WebviewEl & { getWebContentsId(): number }) | null;
+      if (e.type !== 'wsGuestFocus' || !w) return;
+      let id = -1;
+      try {
+        id = w.getWebContentsId();
+      } catch {
+        return;
+      }
+      if (id === e.id && document.activeElement !== w) w.focus();
+    });
+  }, [bridge]);
 
   useEffect(() => {
     const node = el.current;

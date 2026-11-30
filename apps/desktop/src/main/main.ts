@@ -274,6 +274,10 @@ function runApp(): void {
       guest.on('will-navigate', (ev, url) => {
         if (!isWebUrl(url)) ev.preventDefault();
       });
+      // A page took the focus: the renderer makes its <webview> the document's focused element, so that
+      // when the window is activated again (macOS IME candidate window, app switch) the focus goes back
+      // into the page and not to the last-clicked Meetless button (that cancelled the IME composition).
+      guest.on('focus', () => wc.send(PUSH_CHANNEL, { type: 'wsGuestFocus', id: guest.id }));
       // The workspace's app-level shortcuts work with the focus inside a page too (Gleeok's
       // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
       guest.on('before-input-event', (ev, input) => {
