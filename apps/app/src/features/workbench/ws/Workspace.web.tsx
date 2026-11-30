@@ -428,7 +428,8 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
                     <WsIcon name="plus" size={15} />
                   </button>
                   <div className="ws-trailing">
-                    {collapsed && tools.length ? <span className="ws-tools">{tools}</span> : null}
+                    {/* Maximize and new window always sit on the tab row, whatever the address bar does. */}
+                    {tools.length ? <span className="ws-tools">{tools}</span> : null}
                     {!isNew && !code ? (
                       <button className="ws-add ws-bartoggle" title={collapsed ? '展开地址栏' : '收起地址栏'} onClick={() => wsPrefs.toggleBar(p.id)}>
                         <WsIcon name={collapsed ? 'barOpen' : 'barClose'} size={15} />
@@ -449,7 +450,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
                   </div>
                 </div>
               )}
-              {!isNew && !code && cur && !collapsed ? <PaneBar key={cur.id} state={st} fallbackUrl={cur.url} frame={() => frames.current[cur.id] ?? null} tools={tools} /> : null}
+              {!isNew && !code && cur && !collapsed ? <PaneBar key={cur.id} state={st} fallbackUrl={cur.url} frame={() => frames.current[cur.id] ?? null} /> : null}
               <div className="ws-content" ref={(el) => void (contentEls.current[p.id] = el)}>
                 {isNew && ready ? <NewTab links={links} here={p.tabs} onOpen={(id) => openHere(i, id)} onAdd={(u) => addLink(i, u)} onRemove={removeLink} /> : null}
                 {!isNew && cur && st?.failed ? (
@@ -524,7 +525,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   );
 }
 
-function PaneBar({ state, fallbackUrl, frame, tools }: { state: FrameState | undefined; fallbackUrl: string; frame: () => FrameHandle | null; tools: ReactNode[] }) {
+function PaneBar({ state, fallbackUrl, frame }: { state: FrameState | undefined; fallbackUrl: string; frame: () => FrameHandle | null }) {
   const url = state?.url || fallbackUrl;
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -557,7 +558,6 @@ function PaneBar({ state, fallbackUrl, frame, tools }: { state: FrameState | und
           }
         }}
       />
-      {tools}
     </div>
   );
 }
