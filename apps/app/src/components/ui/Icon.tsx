@@ -7,7 +7,7 @@ export type IconName =
   // mobile-v2 inbox: material kinds, the input's buttons, and moving an item to another project
   | 'mail' | 'chat' | 'file' | 'paperclip' | 'camera' | 'image' | 'swap'
   // workbench-v4 rail: side view, full screen, workspace
-  | 'panelLeft' | 'expand' | 'columns';
+  | 'panelLeft' | 'expand' | 'columns' | 'columns2' | 'focus';
 
 export function Icon({ name, size = 22, color = 'text', strokeWidth = 1.6 }: { name: IconName; size?: number; color?: ColorName; strokeWidth?: number }) {
   const c = colors[color];
@@ -47,6 +47,18 @@ export function Icon({ name, size = 22, color = 'text', strokeWidth = 1.6 }: { n
         <>
           <Rect x={3.5} y={4} width={17} height={16} rx={2} {...p} />
           <Path d="M9.5 4v16" {...p} />
+        </>
+      )}
+      {name === 'columns2' && (
+        <>
+          <Rect x={3.5} y={4} width={17} height={16} rx={2} {...p} />
+          <Path d="M12 4v16" {...p} />
+        </>
+      )}
+      {name === 'focus' && (
+        <>
+          <Circle cx={12} cy={12} r={3} {...p} />
+          <Path d="M3.5 8V6a2 2 0 0 1 2-2h2M16.5 4h2a2 2 0 0 1 2 2v2M20.5 16v2a2 2 0 0 1-2 2h-2M7.5 20h-2a2 2 0 0 1-2-2v-2" {...p} />
         </>
       )}
       {name === 'expand' && <Path d="M15 4h5v5M9 20H4v-5M20 4l-6.5 6.5M4 20l6.5-6.5" {...p} />}

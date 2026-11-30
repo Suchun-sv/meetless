@@ -148,7 +148,7 @@ export function keepMounted(order: string[], used: string[], pid: string, max = 
 }
 
 /** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
-export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand';
+export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand' | 'cols2' | 'cols3';
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 /** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
 export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
@@ -251,7 +251,9 @@ export function detachedPanes(p: WsPrefs, now: number): number[] {
 export const MAC_INSET =
   Platform.OS === 'web' && typeof window !== 'undefined' && (window as unknown as { meetlessShell?: { host?: string; platform?: string } }).meetlessShell?.host === 'electron' &&
   (window as unknown as { meetlessShell?: { platform?: string } }).meetlessShell?.platform === 'darwin';
-export const RAIL_W = MAC_INSET ? 72 : 56;
+export const RAIL_W = 56;
+/** workbench-v5 plan A: on the macOS desktop a 40px strip on the canvas holds the traffic lights and the window controls. */
+export const TOP_STRIP = MAC_INSET ? 40 : 0;
 
 /** Where the window can be dragged by (no title bar): the rail, the sidebar, the top bar, the tab rows. */
 let dragCss = false;
@@ -260,9 +262,29 @@ export function injectDragCss() {
   dragCss = true;
   const el = document.createElement('style');
   el.textContent = `
-[data-testid="meetless-rail"],[data-testid="sidebar-shell"],[data-testid="topbar"],.ws-tabs,.ws-peek{-webkit-app-region:drag}
-[data-testid="meetless-rail"] *,[data-testid="sidebar-shell"] *,[data-testid="topbar"] *,.ws-tabs>*{-webkit-app-region:no-drag}
-.ws-root.satellite .ws-tabs{padding-left:80px}
+[data-testid="top-strip"],[data-testid="meetless-rail"],[data-testid="sidebar-shell"],[data-testid="topbar"],.ws-tabs,.ws-peek{-webkit-app-region:drag}
+[data-testid="top-strip"] *,[data-testid="meetless-rail"] *,[data-testid="sidebar-shell"] *,[data-testid="topbar"] *,.ws-tabs>*{-webkit-app-region:no-drag}
+.ws-root.satellite .ws-tabs{padding-left:76px}
+.ws-root.mac:not(.satellite) .ws-panes{padding-top:0}
 `;
   document.head.appendChild(el);
+}
+
+/** The shown workspace's column count, for the top strip's 二栏 / 三栏 (published by the active workspace). */
+let wsCols = { visible: 3, maxed: false };
+const colSubs = new Set<() => void>();
+export function publishCols(v: { visible: number; maxed: boolean }) {
+  if (v.visible === wsCols.visible && v.maxed === wsCols.maxed) return;
+  wsCols = v;
+  colSubs.forEach((f) => f());
+}
+export function useCols() {
+  return useSyncExternalStore(
+    (f) => {
+      colSubs.add(f);
+      return () => colSubs.delete(f);
+    },
+    () => wsCols,
+    () => wsCols,
+  );
 }

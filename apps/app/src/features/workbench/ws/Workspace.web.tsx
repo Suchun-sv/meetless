@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from 'react';
 import type { WorkLayout, WorkLink } from '@meetless/api';
 import type { Id } from '@meetless/core';
-import { detachedPanes, kindOf, MAX_PANES, ownLinks, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsPrefs, wsShortcuts } from '../model';
+import { detachedPanes, kindOf, MAC_INSET, MAX_PANES, ownLinks, publishCols, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsPrefs, wsShortcuts } from '../model';
 import { injectWsCss } from './css';
 import { WsIcon } from './icons';
 import { WsFrame, type FrameHandle, type FrameState } from './WsFrame';
@@ -216,6 +216,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     return wsShortcuts.on((s) => {
       if (s === 'maximize') setMaxed((m) => (m === null && slots.length > 1 ? focused : null));
       else if (s === 'focusExpand') wsPrefs.toggleFocus();
+      else if (s === 'cols2' || s === 'cols3') setVisible(s === 'cols2' ? 2 : 3);
       else if (s.startsWith('pane')) {
         const i = Number(s.slice(4)) - 1;
         if (i < L.visible) {
@@ -361,6 +362,10 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     return out;
   };
   const busy = drag !== null || resizing;
+  // The top strip (macOS) shows this workspace's column count.
+  useEffect(() => {
+    if (active && !satellite) publishCols({ visible: L.visible, maxed: maxed !== null });
+  }, [active, satellite, L.visible, maxed]);
   // Desktop: native pages would sit over the drag ghost and drop zones; their screenshots stand in.
   useEffect(() => {
     if (!active) return;
@@ -369,7 +374,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   }, [active, busy, projectId]);
 
   return (
-    <div className={`ws-root${satellite ? ' satellite' : ''}`} ref={root} data-testid="workspace">
+    <div className={`ws-root${satellite ? ' satellite' : ''}${MAC_INSET ? ' mac' : ''}`} ref={root} data-testid="workspace">
       <div className={`ws-panes${resizing ? ' resizing' : ''}`}>
         {slots.flatMap((i, k) => {
           const p = L.panes[i]!;
@@ -442,7 +447,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
                         <WsIcon name={collapsed ? 'barOpen' : 'barClose'} size={15} />
                       </button>
                     ) : null}
-                    {last && !satellite ? (
+                    {last && !satellite && !MAC_INSET ? (
                       <>
                         {[2, 3].map((n) => (
                           <button key={n} className={`ws-icon${L.visible === n && maxed === null ? ' on' : ''}`} title={`${n === 2 ? '二' : '三'}栏`} onClick={() => setVisible(n)}>

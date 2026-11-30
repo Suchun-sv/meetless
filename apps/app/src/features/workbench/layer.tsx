@@ -7,7 +7,7 @@ import { Icon, MenuSheet, Text, type IconName, type MenuItem } from '@/component
 import { displayName, todayCount, useApp } from '@/state';
 import { colors, radius, scheme } from '@/theme';
 import { projectDeadline } from '@/shell/projectDeadline';
-import { layer, MAC_INSET, PRIMARY, RAIL_W, useLayer } from './model';
+import { layer, MAC_INSET, PRIMARY, RAIL_W, useCols, useLayer, useWsPrefs, wsPrefs, wsShortcuts } from './model';
 
 /*
  * The Meetless layer over the workspace (workbench-v3): the 60px rail (W1), the 420 side panel (W2,
@@ -89,7 +89,8 @@ export function MeetlessRail({ projectId }: { projectId: Id }) {
       {confirm > 0 ? <Stat onPress={() => go(`/p/${encodeURIComponent(projectId)}/confirm`)} tone="ai" num={String(confirm)} label={t('wb.r.confirm')} /> : null}
       <View style={styles.sep} />
       <RailIcon on={mode === 'side'} onPress={layer.toggleSide} label={`${t('wb.r.side')} ${SIDE}`} icon="panelLeft" />
-      <RailIcon onPress={layer.toggleFull} label={`${t('wb.r.full')} ${FULL}`} icon="expand" />
+      {/* macOS: the layer switch is in the top strip. */}
+      {MAC_INSET ? null : <RailIcon onPress={layer.toggleFull} label={`${t('wb.r.full')} ${FULL}`} icon="expand" />}
       <View style={{ flex: 1 }} />
       <RailIcon onPress={() => go('/inbox')} label={t('wb.r.inbox')} icon="inbox" />
       <RailIcon onPress={() => go('/')} label={t('nav.home')} icon="calendar" badge={todayCount(live, me, today)} />
@@ -132,19 +133,20 @@ function RailIcon({ icon, label, onPress, badge, on }: { icon: IconName; label: 
   );
 }
 
-/** V3: in full screen, the layer switch sits in Meetless's own top bar (a segmented pill). */
-export function LayerSwitch() {
+/** The layer switch (a segmented pill): in Meetless's top bar, or in the macOS top strip. */
+export function LayerSwitch({ on = 'meetless' }: { on?: 'meetless' | 'workspace' }) {
   const { t } = useApp();
+  const ws = on === 'workspace';
   return (
     <View style={styles.seg} testID="layer-switch">
-      <View style={[styles.segI, styles.segOn]}>
-        <Text size="sm" weight="medium" tight>
+      <Pressable onPress={ws ? layer.toggleFull : undefined} disabled={!ws} style={[styles.segI, !ws && styles.segOn]} testID="layer-to-meetless">
+        <Text size="sm" weight={ws ? 'regular' : 'medium'} color={ws ? 'textSecondary' : 'text'} tight>
           Meetless
         </Text>
-      </View>
-      <Pressable onPress={layer.toggleFull} style={styles.segI} testID="layer-to-ws">
-        <Icon name="columns" size={15} color="textSecondary" strokeWidth={1.5} />
-        <Text size="sm" color="textSecondary" tight>
+      </Pressable>
+      <Pressable onPress={ws ? undefined : layer.toggleFull} disabled={ws} style={[styles.segI, ws && styles.segOn]} testID="layer-to-ws">
+        <Icon name="columns" size={15} color={ws ? 'text' : 'textSecondary'} strokeWidth={1.5} />
+        <Text size="sm" weight={ws ? 'medium' : 'regular'} color={ws ? 'text' : 'textSecondary'} tight>
           {t('wb.l.workspace')}
         </Text>
         <View style={styles.kbd}>
@@ -157,8 +159,38 @@ export function LayerSwitch() {
   );
 }
 
+/**
+ * workbench-v5 plan A (macOS desktop): a 40px strip on the canvas across the window. The traffic lights
+ * sit at its left (x16, y14); on its right the workspace's column count, focus expand and the layer
+ * switch. It drags the window.
+ */
+export function TopStrip({ project, mode }: { project: boolean; mode: 'full' | 'rail' | 'side' }) {
+  const cols = useCols();
+  const prefs = useWsPrefs();
+  const ws = mode !== 'full';
+  return (
+    <View style={styles.strip} testID="top-strip">
+      <View style={{ flex: 1 }} />
+      {project && ws ? (
+        <View style={styles.stripTools}>
+          {([2, 3] as const).map((n) => (
+            <Pressable key={n} onPress={() => wsShortcuts.emit(n === 2 ? 'cols2' : 'cols3')} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.ib, hovered && { backgroundColor: colors.hover }]} accessibilityLabel={n === 2 ? '二栏' : '三栏'}>
+              <Icon name={n === 2 ? 'columns2' : 'columns'} size={17} strokeWidth={1.5} color={cols.visible === n && !cols.maxed ? 'info' : 'textSecondary'} />
+            </Pressable>
+          ))}
+          <Pressable onPress={wsPrefs.toggleFocus} style={({ hovered }: { pressed: boolean; hovered?: boolean }) => [styles.ib, hovered && { backgroundColor: colors.hover }]} accessibilityLabel="焦点放大 ⌘⌥F">
+            <Icon name="focus" size={17} strokeWidth={1.5} color={prefs.focusExpand ? 'info' : 'textSecondary'} />
+          </Pressable>
+          <View style={styles.vsep} />
+        </View>
+      ) : null}
+      {project ? <LayerSwitch on={ws ? 'workspace' : 'meetless'} /> : null}
+    </View>
+  );
+}
+
 const styles = StyleSheet.create({
-  rail: { width: RAIL_W, backgroundColor: colors.sidebar, alignItems: 'center', paddingTop: MAC_INSET ? 44 : 10, paddingBottom: 12, gap: 2, zIndex: 4 },
+  rail: { width: RAIL_W, backgroundColor: colors.sidebar, alignItems: 'center', paddingTop: MAC_INSET ? 2 : 10, paddingBottom: 12, gap: 2, zIndex: 4 },
   logoBox: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center', marginBottom: 6 },
   logo: { width: 26, height: 26, borderRadius: 7, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
   proj: {
@@ -183,4 +215,8 @@ const styles = StyleSheet.create({
   segI: { height: 28, paddingHorizontal: 12, borderRadius: radius.full, flexDirection: 'row', alignItems: 'center', gap: 6 },
   segOn: { backgroundColor: colors.bg, ...(Platform.OS === 'web' ? ({ boxShadow: '0 0 0 1px rgba(0,0,0,.04),0 1px 2px rgba(0,0,0,.08)' } as object) : {}) },
   kbd: { paddingHorizontal: 4, borderRadius: 4, backgroundColor: colors.hover },
+  strip: { height: 40, flexDirection: 'row', alignItems: 'center', paddingLeft: 84, paddingRight: 8, gap: 4, backgroundColor: colors.sidebar },
+  stripTools: { flexDirection: 'row', alignItems: 'center', gap: 2 },
+  ib: { width: 28, height: 28, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
+  vsep: { width: 1, height: 16, backgroundColor: colors.hairline, marginHorizontal: 6 },
 });

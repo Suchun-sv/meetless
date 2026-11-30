@@ -15,8 +15,8 @@ import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
-import { injectDragCss, keepMounted, layer, MAC_INSET, matchShortcut, RAIL_W, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
-import { MeetlessRail } from '@/features/workbench/layer';
+import { injectDragCss, keepMounted, layer, MAC_INSET, matchShortcut, RAIL_W, TOP_STRIP, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
+import { MeetlessRail, TopStrip } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { useApp } from '@/state';
 
@@ -150,11 +150,11 @@ function Wide({ children }: { children: ReactNode }) {
   injectDragCss();
   const full = (
     <>
-      <View style={[styles.sidebarV4, MAC_INSET && { paddingTop: 30 }]} testID="sidebar-shell">
+      <View style={styles.sidebarV4} testID="sidebar-shell">
         <Sidebar />
       </View>
       <View style={[styles.card, styles.mainCard]}>
-        <Topbar layerSwitch={!!pid} />
+        <Topbar layerSwitch={!!pid && !MAC_INSET} />
         <View style={styles.content}>{children}</View>
         <ChatDock />
       </View>
@@ -163,6 +163,7 @@ function Wide({ children }: { children: ReactNode }) {
   return (
     <View style={styles.col}>
       <ReminderSync />
+      {MAC_INSET ? <TopStrip project={!!pid} mode={eff} /> : null}
       <View style={styles.row}>
         {eff !== 'full' && pid ? <MeetlessRail projectId={pid} /> : null}
         {/* ⌘\: Meetless as on a phone (mobile-v1/v2), the whole app in a 420 column next to the workspace. */}
@@ -184,14 +185,15 @@ function Wide({ children }: { children: ReactNode }) {
 }
 
 /** The side panel's place in the window (rail 56, card margins 8): its sheets open inside it. */
-const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: RAIL_W, top: 8, width: 420, bottom: 8 } };
+const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: RAIL_W, top: TOP_STRIP || 8, width: 420, bottom: 8 } };
 
 const styles = StyleSheet.create({
   col: { flex: 1, backgroundColor: colors.sidebar },
   stage: { flex: 1, position: 'relative' },
   meetless: { zIndex: 5, backgroundColor: colors.sidebar },
   gone: { display: 'none' },
-  sidePanel: { width: 420, marginVertical: 8, marginRight: 8, zIndex: 3 },
+  /** The phone UI as a white card like the panes: same radius and shadow, flush with the rail, 8 to the right and below; on macOS it starts under the top strip. */
+  sidePanel: { width: 420, marginTop: MAC_INSET ? 0 : 8, marginBottom: 8, marginRight: 8, zIndex: 3 },
   /** A white content card on the canvas (workbench-v4 --surface + --sh-pane, radius 12). */
   card: {
     backgroundColor: colors.bg,
@@ -199,7 +201,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     ...(Platform.OS === 'web' ? ({ boxShadow: scheme === 'dark' ? '0 0 0 1px rgba(255,255,255,.06)' : '0 0 0 1px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.04)' } as object) : { borderWidth: 1, borderColor: colors.border }),
   },
-  mainCard: { flex: 1, margin: 8, marginLeft: 0 },
+  mainCard: { flex: 1, margin: 8, marginLeft: 0, marginTop: MAC_INSET ? 0 : 8 },
   sidebarV4: { width: layout.sidebar, backgroundColor: colors.sidebar },
   row: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: layout.sidebar, borderRightWidth: 1, borderRightColor: colors.border },
