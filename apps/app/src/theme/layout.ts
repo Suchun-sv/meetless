@@ -1,3 +1,4 @@
+import { createContext, useContext } from 'react';
 import { useWindowDimensions } from 'react-native';
 import { layout } from './tokens';
 
@@ -10,8 +11,12 @@ export interface LayoutInfo {
   wide: boolean;
 }
 
+/** A region that lays out as if the window were this (the workbench side panel renders the phone UI). */
+export const LayoutOverride = createContext<Partial<LayoutInfo> | null>(null);
+
 /** Window-based breakpoints. Screens that need their own width use onLayout (container width). */
 export function useLayout(): LayoutInfo {
   const { width, height } = useWindowDimensions();
-  return { width, height, phone: width < layout.phoneMax, wide: width >= 1100 };
+  const o = useContext(LayoutOverride);
+  return { width, height, phone: width < layout.phoneMax, wide: width >= 1100, ...o };
 }

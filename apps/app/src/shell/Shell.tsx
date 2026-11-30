@@ -4,6 +4,7 @@ import type { Id } from '@meetless/core';
 import { useGlobalSearchParams, usePathname, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, layout, useLayout } from '@/theme';
+import { LayoutOverride } from '@/theme/layout';
 import { Notices } from '@/components/ui';
 import { ChatDock } from '@/slots/ChatDock';
 import { ReminderSync } from '@/features/reminders/ui/sync';
@@ -15,21 +16,21 @@ import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
 import { layer, matchShortcut, useLayer, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
-import { LayerBar, MeetlessRail, SidePanel } from '@/features/workbench/layer';
+import { LayerBar, MeetlessRail } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { useApp } from '@/state';
 
 /** Wide screens: sidebar plus content (unchanged). Phones: mobile-v1, tab bar and per-page headers, no drawer. */
 export function Shell({ children }: { children: ReactNode }) {
   const { phone } = useLayout();
-  const insets = useSafeAreaInsets();
   const path = usePathname();
   const router = useRouter();
   const params = useGlobalSearchParams();
-  const tabsHidden = useTabsHidden();
+  // The workbench side panel (wide, ⌘\) renders this phone UI too.
+  const side = useLayer().mode === 'side';
   // The wide 看板 (/p/:pid) has no phone segment: phones open the project on 需求, keeping the query
   // (?ask=1). Replaced in an effect: returning a <Redirect> here unmounts the stack and lands on /.
-  const bare = phone ? /^\/p\/([^/]+)\/?$/.exec(path)?.[1] : undefined;
+  const bare = phone || side ? /^\/p\/([^/]+)\/?$/.exec(path)?.[1] : undefined;
   useEffect(() => {
     if (!bare) return;
     const q = Object.entries(params)
@@ -42,12 +43,24 @@ export function Shell({ children }: { children: ReactNode }) {
 
   if (!phone) return <Wide>{children}</Wide>;
 
+  return (
+    <>
+      <ReminderSync />
+      <PhoneBody>{children}</PhoneBody>
+    </>
+  );
+}
+
+/** Phones (mobile-v1), and the workbench side panel: a header per page, the content, the ask bar, the tab bar. */
+function PhoneBody({ children }: { children: ReactNode }) {
+  const insets = useSafeAreaInsets();
+  const path = usePathname();
+  const tabsHidden = useTabsHidden();
   // Phones (mobile-v1): a header per page, the content, the Agent ask bar (A3's ChatDock) on 我的 and
   // the project segments, and the tab bar. The bars sit in the layout flow, so pages are never covered.
   const kind = phoneHeaderKind(path);
   return (
     <View style={[styles.main, { paddingTop: insets.top }]}>
-      <ReminderSync />
       <PhoneHeader />
       <View style={styles.content}>{children}</View>
       {/* 「《…》分析完了」 shows on every page once: ChatDock and B1 mount it themselves, the rest get it here. */}
@@ -68,7 +81,12 @@ function Wide({ children }: { children: ReactNode }) {
   const cur = useCurrent();
   const { bridge } = useApp();
   const { mode } = useLayer();
-  const pid = cur.projectId;
+  // The workspace stays on the last project while the side panel visits 我的 or 需求.
+  const [last, setLast] = useState<Id | null>(null);
+  useEffect(() => {
+    if (cur.projectId) setLast(cur.projectId);
+  }, [cur.projectId]);
+  const pid = cur.projectId ?? last;
   const eff = pid ? mode : 'full';
   const [recent, setRecent] = useState<Id[]>([]);
   useEffect(() => {
@@ -110,25 +128,35 @@ function Wide({ children }: { children: ReactNode }) {
       window.removeEventListener('keydown', onKey);
     };
   }, [bridge]);
+  const full = (
+    <>
+      <View style={styles.sidebar}>
+        <Sidebar />
+      </View>
+      <View style={styles.main}>
+        <Topbar />
+        <View style={styles.content}>{children}</View>
+        <ChatDock />
+      </View>
+    </>
+  );
   return (
     <View style={styles.col}>
       <ReminderSync />
       {eff === 'full' && pid ? <LayerBar /> : null}
       <View style={styles.row}>
         {eff !== 'full' && pid ? <MeetlessRail projectId={pid} /> : null}
-        {eff === 'side' && pid ? <SidePanel projectId={pid} /> : null}
+        {/* ⌘\: Meetless as on a phone (mobile-v1/v2), the whole app in a 420 column next to the workspace. */}
+        {eff === 'side' ? (
+          <View style={styles.sidePanel} testID="meetless-side">
+            <LayoutOverride.Provider value={SIDE_LAYOUT}>
+              <PhoneBody>{children}</PhoneBody>
+            </LayoutOverride.Provider>
+          </View>
+        ) : null}
         <View style={styles.stage}>
           {recent.length > 0 ? <WorkspaceHost projectIds={recent} current={pid} shown={eff !== 'full'} /> : null}
-          <View style={[StyleSheet.absoluteFill, styles.row, styles.meetless, eff !== 'full' && styles.gone]}>
-            <View style={styles.sidebar}>
-              <Sidebar />
-            </View>
-            <View style={styles.main}>
-              <Topbar />
-              <View style={styles.content}>{children}</View>
-              <ChatDock />
-            </View>
-          </View>
+          {eff !== 'side' ? <View style={[StyleSheet.absoluteFill, styles.row, styles.meetless, eff !== 'full' && styles.gone]}>{full}</View> : null}
         </View>
       </View>
       <Notices />
@@ -136,11 +164,14 @@ function Wide({ children }: { children: ReactNode }) {
   );
 }
 
+const SIDE_LAYOUT = { phone: true, wide: false, width: 420 };
+
 const styles = StyleSheet.create({
   col: { flex: 1, backgroundColor: colors.bg },
   stage: { flex: 1, position: 'relative' },
   meetless: { zIndex: 5, backgroundColor: colors.bg },
   gone: { display: 'none' },
+  sidePanel: { width: 420, borderRightWidth: 1, borderRightColor: colors.borderStrong, backgroundColor: colors.bg, zIndex: 3, overflow: 'hidden' },
   row: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: layout.sidebar, borderRightWidth: 1, borderRightColor: colors.border },
   main: { flex: 1, backgroundColor: colors.bg },
