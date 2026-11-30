@@ -299,6 +299,8 @@ export interface ApiSpec {
   'workbench.set': { req: { projectId: Id; links: WorkLinkInput[] }; res: Workbench };
   /** The Paseo plugin (an agent token): replaces the managed links it keeps for the project. */
   'workbench.agentSync': { req: { projectId: Id; links: WorkLinkInput[] }; res: Workbench };
+  /** Saves the project's workspace layout (panes and which tabs sit in each); the caller's own. */
+  'workbench.setLayout': { req: { projectId: Id; layout: WorkLayout }; res: Workbench };
 }
 
 /** 工作台 tabs: `paseo` a Paseo workspace, `code` a code-server folder, `web` any page. */
@@ -313,9 +315,23 @@ export interface WorkLink extends WorkLinkInput {
   /** Kept by the Paseo plugin (replaced on each sync, not editable). */
   managed: boolean;
 }
+/** One workspace pane (Gleeok's column): its tabs by link id, the shown one, its share of the width. */
+export interface WorkPane {
+  id: string;
+  name: string;
+  tabs: string[];
+  active: string | null;
+  flex: number;
+}
+export interface WorkLayout {
+  panes: WorkPane[];
+  /** How many of the panes show (1–3); the rest keep their tabs. */
+  visible?: number;
+}
 export interface Workbench {
   links: WorkLink[];
   managedAt: IsoTime | null;
+  layout: WorkLayout | null;
 }
 
 export type InboxRemoveMode = 'hide' | 'undo';

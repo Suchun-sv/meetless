@@ -1,16 +1,19 @@
-import { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { Platform } from 'react-native';
-import type { Workbench, WorkLink, WorkLinkInput, WorkLinkKind } from '@meetless/api';
+import type { Workbench, WorkLayout, WorkLink, WorkLinkInput, WorkLinkKind, WorkPane } from '@meetless/api';
 import type { Id } from '@meetless/core';
 import { useApp } from '@/state';
 
 /*
- * 工作台 (from Gleeok's project workspace): the project's Paseo workspace, code-server and any page,
- * opened next to the project instead of in another app. Links are the user's own (workbench.* routes);
- * the managed ones come from the Paseo plugin.
+ * 工作台 (workbench-v3): the project's workspace (Gleeok's panes, each with its own tabs) under the
+ * Meetless layer. Links are the user's own (workbench.* routes); managed ones come from the Paseo
+ * plugin. A tab is a link id; the layout says which pane holds it.
  */
 
 type RawApi = (name: string, input: Record<string, unknown>) => Promise<{ ok: true; data: unknown } | { ok: false; code: string }>;
+
+export const PANE_NAMES = ['AI区', '草稿区', '产出区'];
+export const MAX_PANES = 3;
 
 export function useWorkbench(projectId: Id | null) {
   const { api } = useApp();
@@ -38,7 +41,19 @@ export function useWorkbench(projectId: Id | null) {
     },
     [api, projectId],
   );
-  return { data, error, reload, saveOwn };
+  // Layout changes are saved shortly after the last one (dragging a divider sends one).
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveLayout = useCallback(
+    (layout: WorkLayout) => {
+      setData((d) => (d ? { ...d, layout } : d));
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        if (projectId) void (api as unknown as RawApi)('workbench.setLayout', { projectId, layout });
+      }, 600);
+    },
+    [api, projectId],
+  );
+  return { data, error, reload, saveOwn, saveLayout };
 }
 
 /** Guesses a link's kind from its address (Paseo workspace, code-server folder, else a page). */
@@ -52,9 +67,37 @@ export function ownLinks(w: Workbench | null): WorkLink[] {
   return (w?.links ?? []).filter((l) => !l.managed);
 }
 
-/* The pane's open flag and width (wide screens), kept across reloads on web. */
-const KEY = 'meetless.workbench';
-let state: { open: boolean; width: number } = { open: false, width: 560 };
+/** Where a link with no pane yet goes: Paseo to the first, code to the second, pages to the last shown. */
+function homePane(kind: WorkLinkKind, visible: number): number {
+  if (kind === 'paseo') return 0;
+  if (kind === 'code') return Math.min(1, visible - 1);
+  return visible - 1;
+}
+
+/** The stored layout made whole: three panes, unknown tabs dropped, every link placed once. */
+export function reconcile(links: WorkLink[], stored: WorkLayout | null): Required<WorkLayout> {
+  const ids = new Set(links.map((l) => l.id));
+  const panes: WorkPane[] = Array.from({ length: MAX_PANES }, (_, i) => {
+    const p = stored?.panes[i];
+    const tabs = (p?.tabs ?? []).filter((t) => ids.has(t));
+    return { id: p?.id ?? `p${i}`, name: p?.name || PANE_NAMES[i]!, tabs, active: p?.active && tabs.includes(p.active) ? p.active : (tabs[0] ?? null), flex: p?.flex ?? 1 };
+  });
+  const visible = Math.max(1, Math.min(MAX_PANES, stored?.visible ?? MAX_PANES));
+  const placed = new Set(panes.flatMap((p) => p.tabs));
+  for (const l of links) {
+    if (placed.has(l.id)) continue;
+    const p = panes[homePane(l.kind, visible)]!;
+    p.tabs.push(l.id);
+    p.active ??= l.id;
+  }
+  return { panes, visible };
+}
+
+/* The Meetless layer's state (wide screens): full (Meetless over everything), rail or side (the workspace shows). */
+export type LayerMode = 'full' | 'rail' | 'side';
+const KEY = 'meetless.layer';
+/** back: where full returns to; fromWs: full was entered from the workspace (Esc goes back only then). */
+let state: { mode: LayerMode; back: 'rail' | 'side'; fromWs: boolean } = { mode: 'full', back: 'rail', fromWs: false };
 try {
   if (Platform.OS === 'web' && typeof localStorage !== 'undefined') state = { ...state, ...JSON.parse(localStorage.getItem(KEY) ?? '{}') };
 } catch {
@@ -70,12 +113,17 @@ function set(next: Partial<typeof state>) {
   }
   for (const f of subs) f();
 }
-export const workbenchUi = {
-  toggle: () => set({ open: !state.open }),
-  setOpen: (open: boolean) => set({ open }),
-  setWidth: (width: number) => set({ width: Math.round(Math.max(320, Math.min(1400, width))) }),
+export const layer = {
+  /** ⌘⇧M: into full, or back to where it was. */
+  toggleFull: () => (state.mode === 'full' ? set({ mode: state.back, fromWs: false }) : set({ mode: 'full', back: state.mode, fromWs: true })),
+  /** Esc in full: back to the workspace (only when it came from there). */
+  back: () => state.mode === 'full' && state.fromWs && set({ mode: state.back, fromWs: false }),
+  /** ⌘\\: rail ⇄ side (from full, straight to side). */
+  toggleSide: () => set(state.mode === 'side' ? { mode: 'rail' } : { mode: 'side', fromWs: false }),
+  set: (mode: LayerMode) =>
+    state.mode === mode ? undefined : set(mode === 'full' ? { mode, back: state.mode === 'full' ? state.back : state.mode, fromWs: true } : { mode, fromWs: false }),
 };
-export function useWorkbenchUi() {
+export function useLayer() {
   return useSyncExternalStore(
     (f) => {
       subs.add(f);
@@ -84,4 +132,34 @@ export function useWorkbenchUi() {
     () => state,
     () => state,
   );
+}
+
+/** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
+export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize';
+const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
+/** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
+export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
+  const primary = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
+  if (!primary) return null;
+  const code = e.code ?? '';
+  if (e.shiftKey && !e.altKey && (code === 'KeyM' || e.key.toLowerCase() === 'm')) return 'toggleFull';
+  if (!e.shiftKey && !e.altKey && (code === 'Backslash' || e.key === '\\')) return 'toggleSide';
+  if (e.altKey && !e.shiftKey && code === 'KeyZ') return 'maximize';
+  if (!e.shiftKey && !e.altKey && /^Digit[123]$/.test(code)) return `pane${code.slice(5)}` as WsShortcut;
+  return null;
+}
+export const PRIMARY = MAC ? '⌘' : 'Ctrl+';
+
+/** Listeners for pane shortcuts (the focused project's workspace registers one). */
+const paneSubs = new Set<(s: WsShortcut) => void>();
+export const wsShortcuts = {
+  emit: (s: WsShortcut) => paneSubs.forEach((f) => f(s)),
+  on: (f: (s: WsShortcut) => void) => {
+    paneSubs.add(f);
+    return () => void paneSubs.delete(f);
+  },
+};
+
+export function useLinkMap(links: WorkLink[]) {
+  return useMemo(() => new Map(links.map((l) => [l.id, l])), [links]);
 }

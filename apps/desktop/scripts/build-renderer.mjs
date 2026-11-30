@@ -21,7 +21,7 @@ const cli = (pkg, from) => {
 };
 
 const CSP =
-  "default-src 'self'; script-src 'self' http://127.0.0.1:55435; frame-src 'self' http://127.0.0.1:55435; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
+  "default-src 'self'; script-src 'self' http://127.0.0.1:55435; frame-src 'self' http://127.0.0.1:55435 https:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
 
 if (ui === 'legacy') {
   node([cli('vite', desktop), 'build'], desktop);

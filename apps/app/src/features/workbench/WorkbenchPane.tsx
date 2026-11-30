@@ -109,7 +109,7 @@ function ManageSheet({ open, onClose, links, save, onAdded }: { open: boolean; o
   const [url, setUrl] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const own = useMemo(() => ownLinks({ links, managedAt: null }), [links]);
+  const own = useMemo(() => ownLinks({ links, managedAt: null, layout: null }), [links]);
   const managed = links.filter((l) => l.managed);
 
   const add = async () => {

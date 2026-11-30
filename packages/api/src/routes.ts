@@ -123,6 +123,7 @@ export const API_ROUTES = {
   'inbox.setSettings': { method: 'POST', path: '/v1/inbox-settings', auth: 'user', from: ['app'] },
   'workbench.get': { method: 'GET', path: '/v1/projects/:projectId/workbench', auth: 'user', from: ['app'] },
   'workbench.set': { method: 'POST', path: '/v1/projects/:projectId/workbench', auth: 'user', from: ['app'] },
+  'workbench.setLayout': { method: 'POST', path: '/v1/projects/:projectId/workbench-layout', auth: 'user', from: ['app'] },
   'workbench.agentSync': { method: 'POST', path: '/v1/projects/:projectId/agent-workbench', auth: 'agent', from: ['mcp'] },
 } as const satisfies Record<ApiName, RouteDef>;
 

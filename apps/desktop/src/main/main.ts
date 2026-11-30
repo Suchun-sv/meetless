@@ -35,7 +35,7 @@ const WORK_PARTITION = 'persist:meetless-work';
 const APP_ORIGIN = 'app://meetless';
 /** The renderer's CSP, as in the legacy renderer's index.html (vite.config.ts) and scripts/build-renderer.mjs. */
 const RENDERER_CSP =
-  "default-src 'self'; script-src 'self' http://127.0.0.1:55435; frame-src 'self' http://127.0.0.1:55435 https:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
+  "default-src 'self'; script-src 'self' http://127.0.0.1:55435; frame-src 'self' http://127.0.0.1:55435 https:; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data: https:; connect-src 'self' http://127.0.0.1:* ws://127.0.0.1:*";
 const MIME: Record<string, string> = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -275,6 +275,27 @@ function runApp(): void {
       });
       guest.on('will-navigate', (ev, url) => {
         if (!isWebUrl(url)) ev.preventDefault();
+      });
+      // The workspace's app-level shortcuts work with the focus inside a page too (Gleeok's
+      // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
+      guest.on('before-input-event', (ev, input) => {
+        if (input.type !== 'keyDown') return;
+        const mac = process.platform === 'darwin';
+        if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return;
+        const c = input.code;
+        const name =
+          input.shift && !input.alt && c === 'KeyM'
+            ? 'toggleFull'
+            : !input.shift && !input.alt && c === 'Backslash'
+              ? 'toggleSide'
+              : input.alt && !input.shift && c === 'KeyZ'
+                ? 'maximize'
+                : !input.shift && !input.alt && /^Digit[123]$/.test(c)
+                  ? `pane${c.slice(5)}`
+                  : null;
+        if (!name) return;
+        ev.preventDefault();
+        win?.webContents.send(PUSH_CHANNEL, { type: 'wsShortcut', name });
       });
     });
     // OnlyOffice viewer (U3): sub-frames may load only the DocumentServer origin, about:blank, or the

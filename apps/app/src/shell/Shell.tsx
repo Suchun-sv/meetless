@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { PanResponder, Platform, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import type { Id } from '@meetless/core';
 import { useGlobalSearchParams, usePathname, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -14,8 +14,10 @@ import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
-import { WorkbenchPane } from '@/features/workbench/WorkbenchPane';
-import { workbenchUi, useWorkbenchUi } from '@/features/workbench/model';
+import { layer, matchShortcut, useLayer, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
+import { LayerBar, MeetlessRail, SidePanel } from '@/features/workbench/layer';
+import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
+import { useApp } from '@/state';
 
 /** Wide screens: sidebar plus content (unchanged). Phones: mobile-v1, tab bar and per-page headers, no drawer. */
 export function Shell({ children }: { children: ReactNode }) {
@@ -38,23 +40,7 @@ export function Shell({ children }: { children: ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bare]);
 
-  if (!phone) {
-    return (
-      <View style={styles.row}>
-        <ReminderSync />
-        <View style={styles.sidebar}>
-          <Sidebar />
-        </View>
-        <View style={styles.main}>
-          <Topbar />
-          <View style={styles.content}>{children}</View>
-          <ChatDock />
-        </View>
-        <WorkbenchSide />
-        <Notices />
-      </View>
-    );
-  }
+  if (!phone) return <Wide>{children}</Wide>;
 
   // Phones (mobile-v1): a header per page, the content, the Agent ask bar (A3's ChatDock) on 我的 and
   // the project segments, and the tab bar. The bars sit in the layout flow, so pages are never covered.
@@ -73,65 +59,88 @@ export function Shell({ children }: { children: ReactNode }) {
 }
 
 /**
- * Wide screens: the project's 工作台 on the right (⌘J), resizable by its left edge. The panes of the
- * last three projects stay mounted (hidden), so Paseo and code pages are not reloaded on switching.
+ * Wide screens (workbench-v3): two layers. Full: Meetless as before (sidebar and pages), with the W3b
+ * strip on project pages. Rail / side: the project's workspace (Gleeok's panes) fills the window,
+ * Meetless shrinks to the 60px rail or the 420 side panel. Pages stay mounted in every mode, and the
+ * last three projects' workspaces too, so nothing reloads on switching.
  */
-function WorkbenchSide() {
-  const ui = useWorkbenchUi();
+function Wide({ children }: { children: ReactNode }) {
   const cur = useCurrent();
-  const win = useWindowDimensions();
-  const [recent, setRecent] = useState<Id[]>([]);
-  const [drag, setDrag] = useState(false);
+  const { bridge } = useApp();
+  const { mode } = useLayer();
   const pid = cur.projectId;
+  const eff = pid ? mode : 'full';
+  const [recent, setRecent] = useState<Id[]>([]);
   useEffect(() => {
-    if (ui.open && pid) setRecent((r) => [pid, ...r.filter((x) => x !== pid)].slice(0, 3));
-  }, [ui.open, pid]);
+    if (eff !== 'full' && pid) setRecent((r) => (r[0] === pid ? r : [pid, ...r.filter((x) => x !== pid)].slice(0, 3)));
+  }, [eff, pid]);
+  const now = useRef({ pid, eff });
+  now.current = { pid, eff };
   useEffect(() => {
-    if (Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const run = (s: WsShortcut) => {
+      const { pid: p, eff: e } = now.current;
+      if (!p) return;
+      if (s === 'toggleFull') layer.toggleFull();
+      else if (s === 'toggleSide') layer.toggleSide();
+      else if (s === 'back') layer.back();
+      else if (e !== 'full') wsShortcuts.emit(s);
+    };
+    const offBridge = bridge.subscribe((ev) => {
+      const e = ev as unknown as { type?: string; name?: WsShortcut };
+      if (e.type === 'wsShortcut' && e.name) run(e.name);
+    });
+    if (Platform.OS !== 'web' || typeof window === 'undefined') return offBridge;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
+      const s = matchShortcut(e);
+      if (s) {
         e.preventDefault();
-        workbenchUi.toggle();
+        run(s);
+        return;
+      }
+      // Esc in full returns to the workspace, unless something else (a sheet, a field) has it.
+      if (e.key === 'Escape' && !e.defaultPrevented && now.current.eff === 'full') {
+        const a = document.activeElement;
+        const busy = (a && a !== document.body && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || document.querySelector('[aria-modal="true"],[role="dialog"]');
+        if (!busy) layer.back();
       }
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-  const max = Math.max(320, win.width - layout.sidebar - 420);
-  const width = Math.min(ui.width, max);
-  const start = useRef(width);
-  start.current = drag ? start.current : width;
-  const pan = useRef(
-    PanResponder.create({
-      onStartShouldSetPanResponder: () => true,
-      onPanResponderGrant: () => setDrag(true),
-      onPanResponderMove: (_e, g) => workbenchUi.setWidth(start.current - g.dx),
-      onPanResponderRelease: () => setDrag(false),
-      onPanResponderTerminate: () => setDrag(false),
-    }),
-  ).current;
-  if (recent.length === 0) return null;
-  const shown = ui.open && !!pid;
+    return () => {
+      offBridge();
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [bridge]);
   return (
-    <View style={[styles.wb, shown ? { width } : styles.wbHidden]}>
-      {shown ? <View style={styles.grip} {...pan.panHandlers} /> : null}
-      {recent.map((p) => (
-        <View key={p} style={[StyleSheet.absoluteFill, { left: 1 }, p === pid ? styles.on : styles.off]} pointerEvents={p === pid ? 'auto' : 'none'}>
-          <WorkbenchPane projectId={p} onClose={() => workbenchUi.setOpen(false)} />
+    <View style={styles.col}>
+      <ReminderSync />
+      {eff === 'full' && pid ? <LayerBar /> : null}
+      <View style={styles.row}>
+        {eff !== 'full' && pid ? <MeetlessRail projectId={pid} /> : null}
+        {eff === 'side' && pid ? <SidePanel projectId={pid} /> : null}
+        <View style={styles.stage}>
+          {recent.length > 0 ? <WorkspaceHost projectIds={recent} current={pid} shown={eff !== 'full'} /> : null}
+          <View style={[StyleSheet.absoluteFill, styles.row, styles.meetless, eff !== 'full' && styles.gone]}>
+            <View style={styles.sidebar}>
+              <Sidebar />
+            </View>
+            <View style={styles.main}>
+              <Topbar />
+              <View style={styles.content}>{children}</View>
+              <ChatDock />
+            </View>
+          </View>
         </View>
-      ))}
-      {/* While dragging, the frames would swallow the mouse: a cover catches it. */}
-      {drag ? <View style={[StyleSheet.absoluteFill, { zIndex: 5 }]} /> : null}
+      </View>
+      <Notices />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  wb: { borderLeftWidth: 1, borderLeftColor: colors.border, position: 'relative', backgroundColor: colors.bg },
-  wbHidden: { width: 0, borderLeftWidth: 0, overflow: 'hidden' },
-  grip: { position: 'absolute', left: -4, top: 0, bottom: 0, width: 8, zIndex: 10, ...(Platform.OS === 'web' ? ({ cursor: 'col-resize' } as object) : {}) },
-  on: { zIndex: 1, opacity: 1 },
-  off: { zIndex: 0, opacity: 0 },
+  col: { flex: 1, backgroundColor: colors.bg },
+  stage: { flex: 1, position: 'relative' },
+  meetless: { zIndex: 5, backgroundColor: colors.bg },
+  gone: { display: 'none' },
   row: { flex: 1, flexDirection: 'row', backgroundColor: colors.bg },
   sidebar: { width: layout.sidebar, borderRightWidth: 1, borderRightColor: colors.border },
   main: { flex: 1, backgroundColor: colors.bg },
