@@ -249,8 +249,18 @@ export function detachedPanes(p: WsPrefs, now: number): number[] {
 
 /** macOS desktop: the window has no title bar (hiddenInset); the rail is wider for the traffic lights. */
 export const MAC_INSET =
-  Platform.OS === 'web' && typeof window !== 'undefined' && (window as unknown as { meetlessShell?: { host?: string; platform?: string } }).meetlessShell?.host === 'electron' &&
-  (window as unknown as { meetlessShell?: { platform?: string } }).meetlessShell?.platform === 'darwin';
+  Platform.OS === 'web' &&
+  typeof window !== 'undefined' &&
+  (((window as unknown as { meetlessShell?: { host?: string; platform?: string } }).meetlessShell?.host === 'electron' &&
+    (window as unknown as { meetlessShell?: { platform?: string } }).meetlessShell?.platform === 'darwin') ||
+    // Layout checks elsewhere (no Mac at hand): the macOS chrome in any browser.
+    (() => {
+      try {
+        return localStorage.getItem('meetless.debug.macChrome') === '1';
+      } catch {
+        return false;
+      }
+    })());
 export const RAIL_W = 56;
 /** workbench-v5 plan A: on the macOS desktop a 40px strip on the canvas holds the traffic lights and the window controls. */
 export const TOP_STRIP = MAC_INSET ? 40 : 0;

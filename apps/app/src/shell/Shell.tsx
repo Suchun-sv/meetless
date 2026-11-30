@@ -148,6 +148,8 @@ function Wide({ children }: { children: ReactNode }) {
   }, [bridge]);
   // workbench-v4: the sidebar sits on the canvas, the page is a white card (like a workspace pane).
   injectDragCss();
+  const sideRef = useRef<View | null>(null);
+  useCanvasPanel(sideRef, eff === 'side');
   const full = (
     <>
       <View style={styles.sidebarV4} testID="sidebar-shell">
@@ -168,7 +170,7 @@ function Wide({ children }: { children: ReactNode }) {
         {eff !== 'full' && pid ? <MeetlessRail projectId={pid} /> : null}
         {/* ⌘\: Meetless as on a phone (mobile-v1/v2), the whole app in a 420 column next to the workspace. */}
         {eff === 'side' ? (
-          <View style={[styles.card, styles.sidePanel]} testID="meetless-side">
+          <View ref={sideRef} style={styles.sidePanel} testID="meetless-side">
             <LayoutOverride.Provider value={SIDE_LAYOUT}>
               <PhoneBody>{children}</PhoneBody>
             </LayoutOverride.Provider>
@@ -185,7 +187,49 @@ function Wide({ children }: { children: ReactNode }) {
 }
 
 /** The side panel's place in the window (rail 56, card margins 8): its sheets open inside it. */
-const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: RAIL_W, top: TOP_STRIP || 8, width: 420, bottom: 8 } };
+const SIDE_LAYOUT = { phone: true, wide: false, width: 420, frame: { left: RAIL_W, top: TOP_STRIP, width: 420, bottom: 0 } };
+
+/**
+ * workbench-v5 M2: the side panel lives on the canvas, not on a card (two cards side by side made a
+ * notch of facing corners). The phone pages paint their own white page background (colors.bg), so in
+ * the panel any white or bar background as wide as the panel (page roots, the tab bar) becomes canvas;
+ * narrower white surfaces (cards, fields) stay white, as content on the shell.
+ */
+function useCanvasPanel(ref: { current: View | null }, on: boolean) {
+  useEffect(() => {
+    if (!on || Platform.OS !== 'web' || typeof document === 'undefined') return;
+    const root = ref.current as unknown as HTMLElement | null;
+    if (!root) return;
+    const probe = document.createElement('div');
+    probe.style.backgroundColor = colors.bg;
+    document.body.appendChild(probe);
+    const white = getComputedStyle(probe).backgroundColor;
+    probe.style.backgroundColor = colors.bar;
+    const bar = getComputedStyle(probe).backgroundColor;
+    probe.remove();
+    let queued = false;
+    const paint = () => {
+      queued = false;
+      const w = root.getBoundingClientRect().width - 2;
+      root.querySelectorAll<HTMLElement>('div').forEach((el) => {
+        if (el.dataset.canvas === '1' || el.offsetWidth < w) return;
+        const bg = getComputedStyle(el).backgroundColor;
+        if (bg === white || bg === bar) {
+          el.style.backgroundColor = colors.sidebar;
+          el.dataset.canvas = '1';
+        }
+      });
+    };
+    const mo = new MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(paint);
+    });
+    mo.observe(root, { childList: true, subtree: true });
+    paint();
+    return () => mo.disconnect();
+  }, [ref, on]);
+}
 
 const styles = StyleSheet.create({
   col: { flex: 1, backgroundColor: colors.sidebar },
@@ -193,7 +237,7 @@ const styles = StyleSheet.create({
   meetless: { zIndex: 5, backgroundColor: colors.sidebar },
   gone: { display: 'none' },
   /** The phone UI as a white card like the panes: same radius and shadow, flush with the rail, 8 to the right and below; on macOS it starts under the top strip. */
-  sidePanel: { width: 420, marginTop: MAC_INSET ? 0 : 8, marginBottom: 8, marginRight: 8, zIndex: 3 },
+  sidePanel: { width: 420, backgroundColor: colors.sidebar, overflow: 'hidden', zIndex: 3 },
   /** A white content card on the canvas (workbench-v4 --surface + --sh-pane, radius 12). */
   card: {
     backgroundColor: colors.bg,
