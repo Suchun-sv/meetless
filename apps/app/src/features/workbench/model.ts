@@ -135,7 +135,7 @@ export function useLayer() {
 }
 
 /** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
-export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize';
+export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand';
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 /** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
 export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
@@ -145,6 +145,7 @@ export function matchShortcut(e: { key: string; code?: string; metaKey: boolean;
   if (e.shiftKey && !e.altKey && (code === 'KeyM' || e.key.toLowerCase() === 'm')) return 'toggleFull';
   if (!e.shiftKey && !e.altKey && (code === 'Backslash' || e.key === '\\')) return 'toggleSide';
   if (e.altKey && !e.shiftKey && code === 'KeyZ') return 'maximize';
+  if (e.altKey && !e.shiftKey && code === 'KeyF') return 'focusExpand';
   if (!e.shiftKey && !e.altKey && /^Digit[123]$/.test(code)) return `pane${code.slice(5)}` as WsShortcut;
   return null;
 }
@@ -162,4 +163,69 @@ export const wsShortcuts = {
 
 export function useLinkMap(links: WorkLink[]) {
   return useMemo(() => new Map(links.map((l) => [l.id, l])), [links]);
+}
+
+/*
+ * Workspace preferences of this device (Gleeok keeps them per device too): address bars collapsed (by
+ * pane id), focus expand, and the panes moved out to their own window (by project). Shared with those
+ * windows through localStorage and its storage event.
+ */
+const WS_KEY = 'meetless.ws';
+/** detached: project → pane index → when its window last said it is open (a heartbeat, so a crashed window gives the pane back). */
+type WsPrefs = { collapsedBars: string[]; focusExpand: boolean; detached: Record<string, Record<string, number>> };
+let prefs: WsPrefs = { collapsedBars: [], focusExpand: false, detached: {} };
+const readPrefs = () => {
+  try {
+    if (Platform.OS === 'web' && typeof localStorage !== 'undefined') prefs = { ...prefs, ...JSON.parse(localStorage.getItem(WS_KEY) ?? '{}') };
+  } catch {
+    /* defaults */
+  }
+};
+readPrefs();
+const prefSubs = new Set<() => void>();
+if (Platform.OS === 'web' && typeof window !== 'undefined')
+  window.addEventListener('storage', (e) => {
+    if (e.key !== WS_KEY) return;
+    readPrefs();
+    prefSubs.forEach((f) => f());
+  });
+function setPrefs(f: (p: WsPrefs) => WsPrefs) {
+  readPrefs();
+  prefs = f(prefs);
+  try {
+    if (Platform.OS === 'web' && typeof localStorage !== 'undefined') localStorage.setItem(WS_KEY, JSON.stringify(prefs));
+  } catch {
+    /* not kept */
+  }
+  prefSubs.forEach((g) => g());
+}
+export const wsPrefs = {
+  toggleBar: (paneId: string) => setPrefs((p) => ({ ...p, collapsedBars: p.collapsedBars.includes(paneId) ? p.collapsedBars.filter((x) => x !== paneId) : [...p.collapsedBars, paneId] })),
+  toggleFocus: () => setPrefs((p) => ({ ...p, focusExpand: !p.focusExpand })),
+  detach: (projectId: string, i: number) => setPrefs((p) => ({ ...p, detached: { ...p.detached, [projectId]: { ...(Array.isArray(p.detached[projectId]) ? {} : p.detached[projectId]), [i]: Date.now() } } })),
+  attach: (projectId: string, i: number) =>
+    setPrefs((p) => {
+      const cur = { ...(Array.isArray(p.detached[projectId]) ? {} : p.detached[projectId]) };
+      delete cur[i];
+      return { ...p, detached: { ...p.detached, [projectId]: cur } };
+    }),
+};
+export function useWsPrefs(): WsPrefs {
+  return useSyncExternalStore(
+    (f) => {
+      prefSubs.add(f);
+      return () => prefSubs.delete(f);
+    },
+    () => prefs,
+    () => prefs,
+  );
+}
+
+/** Pane indexes of the project now in a window of their own (heard from in the last 30 s). */
+export function detachedPanes(p: WsPrefs, projectId: string, now: number): number[] {
+  const d = p.detached[projectId];
+  if (!d || Array.isArray(d)) return [];
+  return Object.entries(d)
+    .filter(([, at]) => now - at < 30_000)
+    .map(([i]) => Number(i));
 }

@@ -213,6 +213,98 @@ function runApp(): void {
     return w.loadFile(join(rendererDir, 'index.html'), legacyRoute ? { query: { route: JSON.stringify(legacyRoute) } } : undefined);
   };
 
+  /** Our renderer windows (the main one and 工作台 satellites): the same link, webview and frame rules. */
+  const satellites = new Set<number>();
+  function guardContents(wc: Electron.WebContents): void {
+    // Links open in the system browser, never inside the app window, and only http(s): any other
+    // scheme (file:, smb:, protocol handlers) would be handed straight to the OS.
+    wc.setWindowOpenHandler(({ url }) => {
+      // 工作台「拆到新窗口」: one pane of a project's workspace in a window of its own (our renderer, /ws/…).
+      if (ownPage(url) && new URL(url).pathname.startsWith('/ws/')) {
+        const b = (BrowserWindow.fromWebContents(wc) ?? win)?.getBounds();
+        const width = Math.round(Math.min(1100, (b?.width ?? 1400) * 0.7));
+        const height = Math.round((b?.height ?? 900) * 0.85);
+        return {
+          action: 'allow',
+          overrideBrowserWindowOptions: {
+            width,
+            height,
+            ...(b ? { x: Math.round(b.x + (b.width - width) / 2), y: Math.round(b.y + (b.height - height) / 2) } : {}),
+            minWidth: 400,
+            minHeight: 300,
+            title: 'Meetless',
+            webPreferences: { preload: join(__dirname, '../preload/preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, webviewTag: true },
+          },
+        };
+      }
+      if (isWebUrl(url)) void shell.openExternal(url);
+      else log('blocked link', { scheme: url.split(':', 1)[0]?.slice(0, 20) ?? '' });
+      return { action: 'deny' };
+    });
+    wc.on('did-create-window', (child) => {
+      const id = child.webContents.id;
+      satellites.add(id);
+      guardContents(child.webContents);
+      child.on('closed', () => satellites.delete(id));
+    });
+    wc.on('will-navigate', (e, url) => {
+      if (!ownPage(url)) e.preventDefault();
+    });
+    // 工作台 webviews: only http(s) pages, only in the workbench's own persistent partition (apart from
+    // the renderer's session and bridge), no preload, no node, sandboxed.
+    wc.on('will-attach-webview', (e, prefs, params) => {
+      delete (prefs as { preload?: string }).preload;
+      prefs.nodeIntegration = false;
+      prefs.nodeIntegrationInSubFrames = false;
+      prefs.contextIsolation = true;
+      prefs.sandbox = true;
+      prefs.webSecurity = true;
+      const src = params.src ?? '';
+      if (params.partition !== WORK_PARTITION || !isWebUrl(src)) {
+        log('blocked webview', { scheme: src.split(':', 1)[0]?.slice(0, 20) ?? '' });
+        e.preventDefault();
+      }
+    });
+    // Links a workbench page opens in a new window go to the system browser (http(s) only).
+    wc.on('did-attach-webview', (_e, guest) => {
+      guest.setWindowOpenHandler(({ url }) => {
+        if (isWebUrl(url)) void shell.openExternal(url);
+        return { action: 'deny' };
+      });
+      guest.on('will-navigate', (ev, url) => {
+        if (!isWebUrl(url)) ev.preventDefault();
+      });
+      // The workspace's app-level shortcuts work with the focus inside a page too (Gleeok's
+      // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
+      guest.on('before-input-event', (ev, input) => {
+        if (input.type !== 'keyDown') return;
+        const mac = process.platform === 'darwin';
+        if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return;
+        const c = input.code;
+        const name =
+          input.shift && !input.alt && c === 'KeyM'
+            ? 'toggleFull'
+            : !input.shift && !input.alt && c === 'Backslash'
+              ? 'toggleSide'
+              : input.alt && !input.shift && c === 'KeyZ'
+                ? 'maximize'
+                : input.alt && !input.shift && c === 'KeyF'
+                  ? 'focusExpand'
+                : !input.shift && !input.alt && /^Digit[123]$/.test(c)
+                  ? `pane${c.slice(5)}`
+                  : null;
+        if (!name) return;
+        ev.preventDefault();
+        wc.send(PUSH_CHANNEL, { type: 'wsShortcut', name });
+      });
+    });
+    // OnlyOffice viewer (U3): sub-frames may load only the DocumentServer origin, about:blank, or the
+    // Expo renderer's own host page for it (apps/app/public/office-frame.html, which has no bridge).
+    wc.on('will-frame-navigate', (e) => {
+      if (!e.isMainFrame && !(e.url.startsWith('http://127.0.0.1:55435/') || e.url === 'about:blank' || e.url === `${APP_ORIGIN}/office-frame.html`)) e.preventDefault();
+    });
+  }
+
   async function createWindow(): Promise<void> {
     // After a silent hot-update relaunch: the window where it was, on the route it showed.
     const back = restore;
@@ -242,67 +334,7 @@ function runApp(): void {
         log('window shown inactive', { focused: w.isFocused() });
       });
     }
-    // Links open in the system browser, never inside the app window, and only http(s): any other
-    // scheme (file:, smb:, protocol handlers) would be handed straight to the OS.
-    win.webContents.setWindowOpenHandler(({ url }) => {
-      if (isWebUrl(url)) void shell.openExternal(url);
-      else log('blocked link', { scheme: url.split(':', 1)[0]?.slice(0, 20) ?? '' });
-      return { action: 'deny' };
-    });
-    win.webContents.on('will-navigate', (e, url) => {
-      if (!ownPage(url)) e.preventDefault();
-    });
-    // 工作台 webviews: only http(s) pages, only in the workbench's own persistent partition (apart from
-    // the renderer's session and bridge), no preload, no node, sandboxed.
-    win.webContents.on('will-attach-webview', (e, prefs, params) => {
-      delete (prefs as { preload?: string }).preload;
-      prefs.nodeIntegration = false;
-      prefs.nodeIntegrationInSubFrames = false;
-      prefs.contextIsolation = true;
-      prefs.sandbox = true;
-      prefs.webSecurity = true;
-      const src = params.src ?? '';
-      if (params.partition !== WORK_PARTITION || !isWebUrl(src)) {
-        log('blocked webview', { scheme: src.split(':', 1)[0]?.slice(0, 20) ?? '' });
-        e.preventDefault();
-      }
-    });
-    // Links a workbench page opens in a new window go to the system browser (http(s) only).
-    win.webContents.on('did-attach-webview', (_e, guest) => {
-      guest.setWindowOpenHandler(({ url }) => {
-        if (isWebUrl(url)) void shell.openExternal(url);
-        return { action: 'deny' };
-      });
-      guest.on('will-navigate', (ev, url) => {
-        if (!isWebUrl(url)) ev.preventDefault();
-      });
-      // The workspace's app-level shortcuts work with the focus inside a page too (Gleeok's
-      // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
-      guest.on('before-input-event', (ev, input) => {
-        if (input.type !== 'keyDown') return;
-        const mac = process.platform === 'darwin';
-        if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return;
-        const c = input.code;
-        const name =
-          input.shift && !input.alt && c === 'KeyM'
-            ? 'toggleFull'
-            : !input.shift && !input.alt && c === 'Backslash'
-              ? 'toggleSide'
-              : input.alt && !input.shift && c === 'KeyZ'
-                ? 'maximize'
-                : !input.shift && !input.alt && /^Digit[123]$/.test(c)
-                  ? `pane${c.slice(5)}`
-                  : null;
-        if (!name) return;
-        ev.preventDefault();
-        win?.webContents.send(PUSH_CHANNEL, { type: 'wsShortcut', name });
-      });
-    });
-    // OnlyOffice viewer (U3): sub-frames may load only the DocumentServer origin, about:blank, or the
-    // Expo renderer's own host page for it (apps/app/public/office-frame.html, which has no bridge).
-    win.webContents.on('will-frame-navigate', (e) => {
-      if (!e.isMainFrame && !(e.url.startsWith('http://127.0.0.1:55435/') || e.url === 'about:blank' || e.url === `${APP_ORIGIN}/office-frame.html`)) e.preventDefault();
-    });
+    guardContents(win.webContents);
     win.webContents.on('did-finish-load', () => {
       log('renderer loaded');
       // A hot copy that got this far started fine (src/boot/boot.cjs).
@@ -518,7 +550,7 @@ function runApp(): void {
     for (const m of BRIDGE_METHODS) {
       ipcMain.handle(invokeChannel(m), async (event, ...args: unknown[]) => {
         // Only our own window may call the bridge (compared by id: sender objects need not be identical).
-        if (!win || event.sender.id !== win.webContents.id) {
+        if (!win || (event.sender.id !== win.webContents.id && !satellites.has(event.sender.id))) {
           logError(`IPC ${m} rejected: unknown sender ${event.sender.id}`);
           throw new Error('unknown sender');
         }

@@ -8,7 +8,8 @@ export const WS_CSS = `
 .ws-root button:disabled{opacity:.4;cursor:default}
 .ws-root button:focus-visible,.ws-root input:focus-visible{outline:2px solid ${ws.focus};outline-offset:1px}
 .ws-panes{position:absolute;inset:0;display:flex;padding:8px}
-.ws-pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;background:${ws.panel};border-radius:12px;box-shadow:${ws.shadowPane};overflow:hidden;transition:box-shadow 160ms ${E}}
+.ws-pane{flex:1 1 0;min-width:0;display:flex;flex-direction:column;background:${ws.panel};border-radius:12px;box-shadow:${ws.shadowPane};overflow:hidden;transition:box-shadow 160ms ${E},flex-grow 240ms ${E}}
+.ws-panes.resizing>.ws-pane{transition:box-shadow 160ms ${E}}
 .ws-pane.focused{box-shadow:${ws.shadowPaneOn}}
 .ws-tabs{flex:none;display:flex;align-items:center;gap:2px;height:40px;padding:0 6px 0 4px;user-select:none;overflow-x:auto;scrollbar-width:none}
 .ws-tabs::-webkit-scrollbar{display:none}
@@ -31,6 +32,15 @@ export const WS_CSS = `
 .ws-icon{display:grid;place-items:center;flex:none;width:24px;height:24px;border-radius:8px;color:${ws.ink2};transition:background 120ms ${E},color 120ms ${E}}
 .ws-icon:hover{background:${ws.hover};color:${ws.text}}
 .ws-icon.on{color:${ws.accent}}
+.ws-sep{width:1px;height:14px;margin:0 3px;background:${ws.line};flex:none}
+.ws-tools{display:flex;align-items:center;gap:1px}
+.ws-tools button{display:grid;place-items:center;width:28px;height:28px;border-radius:8px;color:${ws.ink3}}
+.ws-tools button:hover,.ws-tools button.on{background:${ws.hover};color:${ws.text}}
+.ws-bartoggle{color:${ws.ink3}}
+.ws-root.satellite .ws-panes{padding:0;background:${ws.panel}}
+.ws-root.satellite .ws-pane,.ws-root.satellite .ws-pane.focused{border-radius:0;box-shadow:none}
+.ws-root.satellite .ws-content{margin:0;border-radius:0}
+.ws-root.satellite .ws-frame{border-radius:0}
 .ws-bar{flex:none;display:flex;align-items:center;gap:2px;height:40px;padding:0 8px 0 6px;background:${ws.panel}}
 .ws-bar button{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;color:${ws.ink2}}
 .ws-bar button:hover:not(:disabled){background:${ws.hover};color:${ws.text}}

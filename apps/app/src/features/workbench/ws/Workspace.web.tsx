@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from 'react';
 import type { WorkLayout, WorkLink } from '@meetless/api';
 import type { Id } from '@meetless/core';
-import { kindOf, MAX_PANES, ownLinks, reconcile, useLinkMap, useWorkbench, wsShortcuts } from '../model';
+import { detachedPanes, kindOf, MAX_PANES, ownLinks, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsPrefs, wsShortcuts } from '../model';
 import { injectWsCss } from './css';
 import { WsIcon } from './icons';
 import { WsFrame, type FrameHandle, type FrameState } from './WsFrame';
@@ -50,21 +50,31 @@ function Fav({ link }: { link: WorkLink }) {
   return <img className="fav" src={favOf(link.url)} alt="" onError={() => setBad(true)} />;
 }
 
-export function WorkspaceHost({ projectIds, current, shown }: { projectIds: Id[]; current: Id | null; shown: boolean }) {
+export function WorkspaceHost({ projectIds, current, shown, only }: { projectIds: Id[]; current: Id | null; shown: boolean; only?: number }) {
   return (
     <>
       {projectIds.map((p) => (
         <div key={p} style={{ position: 'absolute', inset: 0, visibility: shown && p === current ? 'visible' : 'hidden', zIndex: p === current ? 1 : 0 }}>
-          <Workspace projectId={p} active={shown && p === current} />
+          <Workspace projectId={p} active={shown && p === current} only={only} />
         </div>
       ))}
     </>
   );
 }
 
-function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
+function Workspace({ projectId, active, only }: { projectId: Id; active: boolean; only?: number }) {
   injectWsCss();
-  const { data, saveOwn, saveLayout } = useWorkbench(projectId);
+  const { data, saveOwn, saveLayout, reload } = useWorkbench(projectId);
+  const prefs = useWsPrefs();
+  const satellite = only !== undefined;
+  // Re-read every 15 s, so a pane whose window stopped answering comes back.
+  const [tick, setTick] = useState(() => Date.now());
+  useEffect(() => {
+    if (satellite) return;
+    const t = setInterval(() => setTick(Date.now()), 15_000);
+    return () => clearInterval(t);
+  }, [satellite]);
+  const detached = satellite ? [] : detachedPanes(prefs, projectId, Math.max(tick, Date.now() - 1000));
   const links = useMemo(() => data?.links ?? [], [data]);
   const map = useLinkMap(links);
   const base = useMemo(() => reconcile(links, data?.layout ?? null), [links, data?.layout]);
@@ -86,7 +96,17 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
   const frames = useRef<Record<string, FrameHandle | null>>({});
   const peekTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
 
-  const slots = maxed !== null && maxed < L.visible ? [maxed] : range(L.visible);
+  // Panes in their own window (拆到新窗口) are not shown here; this window keeps at least one.
+  const here: number[] = satellite ? [only] : range(L.visible).filter((i) => !detached.includes(i));
+  const kept = here.length ? here : [0];
+  const slots = maxed !== null && kept.includes(maxed) ? [maxed] : kept;
+  // A pane back from its window may have changed there: read the layout again.
+  const detKey = detached.join(',');
+  const prevDet = useRef(detKey);
+  useEffect(() => {
+    if (detKey.length < prevDet.current.length) void reload();
+    prevDet.current = detKey;
+  }, [detKey, reload]);
   const ready = data !== null;
   const empty = (i: number) => adding[L.panes[i]!.id] || !L.panes[i]!.active;
 
@@ -193,7 +213,8 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
   useEffect(() => {
     if (!active) return;
     return wsShortcuts.on((s) => {
-      if (s === 'maximize') setMaxed((m) => (m === null && L.visible > 1 ? focused : null));
+      if (s === 'maximize') setMaxed((m) => (m === null && slots.length > 1 ? focused : null));
+      else if (s === 'focusExpand') wsPrefs.toggleFocus();
       else if (s.startsWith('pane')) {
         const i = Number(s.slice(4)) - 1;
         if (i < L.visible) {
@@ -303,15 +324,46 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
   };
   const equalize = () => commit({ ...L, panes: L.panes.map((p) => ({ ...p, flex: 1 })) });
 
+  // Focus expand (⌘⌥F): the focused pane twice as wide.
+  const fx = prefs.focusExpand && slots.length > 1 && !satellite;
+  const weightOf = (i: number) => L.panes[i]!.flex * (fx && i === focused ? 2 : 1);
   const growOf = (i: number) => {
-    const total = slots.reduce((s, j) => s + L.panes[j]!.flex, 0) || 1;
-    return (L.panes[i]!.flex * slots.length) / total;
+    const total = slots.reduce((s, j) => s + weightOf(j), 0) || 1;
+    return (weightOf(i) * slots.length) / total;
+  };
+  const detach = (i: number) => {
+    setMaxed(null);
+    wsPrefs.detach(projectId, i);
+    window.open(`/ws/${encodeURIComponent(projectId)}/${i}`, `ws-${projectId}-${i}`, 'popup,width=1100,height=900');
+  };
+  /** Gleeok's window buttons: maximize / restore, move to a new window; in a pane's own window, merge back. */
+  const windowButtons = (i: number): ReactNode[] => {
+    if (satellite)
+      return [
+        <button key="merge" title="合并回主窗口" onClick={() => window.close()}>
+          <WsIcon name="min" size={14} />
+        </button>,
+      ];
+    const out: ReactNode[] = [];
+    if (kept.length > 1 || maxed === i)
+      out.push(
+        <button key="max" className={maxed === i ? 'on' : ''} title={maxed === i ? '还原，显示所有栏（⌘⌥Z）' : '最大化这一栏，其他栏暂时收起（⌘⌥Z）'} onClick={() => setMaxed((m) => (m === i ? null : i))}>
+          <WsIcon name={maxed === i ? 'min' : 'max'} size={14} />
+        </button>,
+      );
+    if (kept.length > 1)
+      out.push(
+        <button key="detach" title="拆到新窗口（可放到另一块屏幕）" onClick={() => detach(i)}>
+          <WsIcon name="detach" size={14} />
+        </button>,
+      );
+    return out;
   };
   const busy = drag !== null || resizing;
 
   return (
-    <div className="ws-root" ref={root} data-testid="workspace">
-      <div className="ws-panes">
+    <div className={`ws-root${satellite ? ' satellite' : ''}`} ref={root} data-testid="workspace">
+      <div className={`ws-panes${resizing ? ' resizing' : ''}`}>
         {slots.flatMap((i, k) => {
           const p = L.panes[i]!;
           const cur = p.active ? map.get(p.active) : undefined;
@@ -320,6 +372,8 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
           const st = p.active ? fs[p.active] : undefined;
           const showPeek = code && !peek[p.id] && !drag;
           const last = k === slots.length - 1;
+          const collapsed = prefs.collapsedBars.includes(p.id);
+          const tools = windowButtons(i);
           const card = (
             <section
               key={p.id}
@@ -327,7 +381,10 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
               data-ws-idx={i}
               className={`ws-pane${focused === i ? ' focused' : ''}${drag?.target === i ? ' drop-target' : ''}`}
               style={{ flexGrow: growOf(i) }}
-              onPointerDownCapture={() => setFocused(i)}
+              onPointerDownCapture={(e) => {
+                // The strip's own controls (layout, focus expand, bar toggle) leave the focus where it is.
+                if (!(e.target as HTMLElement).closest('.ws-trailing')) setFocused(i);
+              }}
             >
               {showPeek ? (
                 <div className="ws-peek" title="标签" onPointerEnter={() => (clearTimeout(peekTimers.current[p.id]), setPeek((x) => ({ ...x, [p.id]: true })))} />
@@ -370,28 +427,29 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
                   <button className="ws-add" title="新标签页" onClick={() => (setAdding((a) => ({ ...a, [p.id]: true })), setFocused(i))}>
                     <WsIcon name="plus" size={15} />
                   </button>
-                  {last ? (
-                    <div className="ws-trailing">
-                      {[2, 3].map((n) => (
-                        <button key={n} className={`ws-icon${L.visible === n && maxed === null ? ' on' : ''}`} title={`${n === 2 ? '二' : '三'}栏`} onClick={() => setVisible(n)}>
-                          <WsIcon name={n === 2 ? 'cols2' : 'cols3'} size={15} />
+                  <div className="ws-trailing">
+                    {collapsed && tools.length ? <span className="ws-tools">{tools}</span> : null}
+                    {!isNew && !code ? (
+                      <button className="ws-add ws-bartoggle" title={collapsed ? '展开地址栏' : '收起地址栏'} onClick={() => wsPrefs.toggleBar(p.id)}>
+                        <WsIcon name={collapsed ? 'barOpen' : 'barClose'} size={15} />
+                      </button>
+                    ) : null}
+                    {last && !satellite ? (
+                      <>
+                        {[2, 3].map((n) => (
+                          <button key={n} className={`ws-icon${L.visible === n && maxed === null ? ' on' : ''}`} title={`${n === 2 ? '二' : '三'}栏`} onClick={() => setVisible(n)}>
+                            <WsIcon name={n === 2 ? 'cols2' : 'cols3'} size={15} />
+                          </button>
+                        ))}
+                        <button className={`ws-icon${prefs.focusExpand ? ' on' : ''}`} title="焦点放大：焦点所在的一栏更宽（⌘⌥F）" onClick={wsPrefs.toggleFocus}>
+                          <WsIcon name="focus" size={15} />
                         </button>
-                      ))}
-                    </div>
-                  ) : null}
+                      </>
+                    ) : null}
+                  </div>
                 </div>
               )}
-              {!isNew && !code && cur ? (
-                <PaneBar
-                  key={cur.id}
-                  state={st}
-                  fallbackUrl={cur.url}
-                  frame={() => frames.current[cur.id] ?? null}
-                  maxed={maxed === i}
-                  canMax={L.visible > 1 || maxed === i}
-                  onMax={() => setMaxed((m) => (m === i ? null : i))}
-                />
-              ) : null}
+              {!isNew && !code && cur && !collapsed ? <PaneBar key={cur.id} state={st} fallbackUrl={cur.url} frame={() => frames.current[cur.id] ?? null} tools={tools} /> : null}
               <div className="ws-content" ref={(el) => void (contentEls.current[p.id] = el)}>
                 {isNew && ready ? <NewTab links={links} here={p.tabs} onOpen={(id) => openHere(i, id)} onAdd={(u) => addLink(i, u)} onRemove={removeLink} /> : null}
                 {!isNew && cur && st?.failed ? (
@@ -466,7 +524,7 @@ function Workspace({ projectId, active }: { projectId: Id; active: boolean }) {
   );
 }
 
-function PaneBar({ state, fallbackUrl, frame, maxed, canMax, onMax }: { state: FrameState | undefined; fallbackUrl: string; frame: () => FrameHandle | null; maxed: boolean; canMax: boolean; onMax: () => void }) {
+function PaneBar({ state, fallbackUrl, frame, tools }: { state: FrameState | undefined; fallbackUrl: string; frame: () => FrameHandle | null; tools: ReactNode[] }) {
   const url = state?.url || fallbackUrl;
   const [draft, setDraft] = useState<string | null>(null);
   return (
@@ -499,11 +557,7 @@ function PaneBar({ state, fallbackUrl, frame, maxed, canMax, onMax }: { state: F
           }
         }}
       />
-      {canMax ? (
-        <button className={maxed ? 'on' : ''} title={maxed ? '还原（⌘⌥Z）' : '最大化这一栏（⌘⌥Z）'} onClick={onMax}>
-          <WsIcon name={maxed ? 'min' : 'max'} size={14} />
-        </button>
-      ) : null}
+      {tools}
     </div>
   );
 }
