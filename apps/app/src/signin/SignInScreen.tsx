@@ -52,8 +52,11 @@ export function SignInScreen() {
   };
 
   const submitToken = () => {
-    if (!token.trim()) return setError(t('web.tokenMissing'));
-    void run(() => bridge.signIn(server, token));
+    const tok = token.trim();
+    if (!tok) return setError(t('web.tokenMissing'));
+    // A token is printable ASCII (mlp_…); anything else is a wrong paste (e.g. a message in Chinese).
+    if (/[^\x21-\x7e]/.test(tok)) return setError(t('signin.badToken'));
+    void run(() => bridge.signIn(server, tok));
   };
   const submitInvite = () => {
     const invalid = inviteFormError(t, { server, name, code });

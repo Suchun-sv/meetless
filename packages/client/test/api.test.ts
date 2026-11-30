@@ -389,14 +389,12 @@ describe('ClientNode.readBlob', () => {
 });
 
 describe('ClientNode.signOut', () => {
-  it('best-effort revokes the server session (coordinator ruling) but always clears the local one', async () => {
+  it('forgets the token on this device only: the personal token is not revoked (2026-11-30)', async () => {
     let revokeHits = 0;
-    let revokeAuth: string | undefined;
     const { server, url } = await startStub({
       'GET /v1/me': meOk(),
-      'DELETE /v1/session': (req, res) => {
+      'DELETE /v1/session': (_req, res) => {
         revokeHits++;
-        revokeAuth = req.headers.authorization;
         res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ revoked: true }));
       },
     });
@@ -404,17 +402,13 @@ describe('ClientNode.signOut', () => {
     const node = await ClientNode.open({ dataDir: tmpDataDir() });
     await node.signIn(url, 'dev-lin');
     await node.signOut();
-    // Fire-and-forget: poll briefly for the loopback round trip to land, instead of a fixed sleep.
-    const deadline = Date.now() + 2000;
-    while (revokeHits === 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 5));
-    expect(revokeHits).toBe(1);
-    expect(revokeAuth).toBe('Bearer dev-lin');
+    await new Promise((r) => setTimeout(r, 50));
+    expect(revokeHits).toBe(0);
     expect((await node.snapshot()).session).toBeNull();
     await node.close();
   });
 
-  it('clears the local session even when the revoke call fails', async () => {
-    // No '/v1/session' handler registered: the revoke call 404s and is ignored.
+  it('clears the local session', async () => {
     const { server, url } = await startStub({ 'GET /v1/me': meOk() });
     servers.push(server);
     const node = await ClientNode.open({ dataDir: tmpDataDir() });

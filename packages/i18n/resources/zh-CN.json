@@ -1530,5 +1530,6 @@
   "set.theme": "外观",
   "set.theme.system": "跟随系统",
   "set.theme.light": "浅色",
-  "set.theme.dark": "深色"
+  "set.theme.dark": "深色",
+  "signin.badToken": "令牌格式不对：应该是 mlp_ 开头的一串英文和数字，请清空后重新粘贴。"
 }

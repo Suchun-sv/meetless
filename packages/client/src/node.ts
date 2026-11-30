@@ -263,13 +263,12 @@ export class ClientNode implements MeetlessBridge {
   }
 
   /**
-   * Signs out but keeps the local cache and settings on disk (A01: data is kept). Best-effort
-   * revokes the server session first: never awaited into the result, and any failure or error
-   * is ignored (sign-out always clears the local session).
+   * Signs out but keeps the local cache and settings on disk (A01: data is kept).
    */
   async signOut(): Promise<void> {
-    const session = this.session;
-    if (session) void callApi(session.serverUrl, session.token, 'session.revoke', {}).catch(() => undefined);
+    // 2026-11-30: signing out forgets the token on this device only. It is the personal token the user
+    // pasted (desktop / iOS use it directly, unlike the web's own session), and revoking it made every
+    // token single-use. Tokens are revoked in Settings › tokens.
     this.deactivate();
     rmSync(this.sessionFile, { force: true });
     this.status = { state: 'signed_out', lastSyncedAt: null, cursor: 0, lastError: null };
