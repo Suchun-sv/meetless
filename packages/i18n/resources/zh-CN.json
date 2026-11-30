@@ -1524,5 +1524,11 @@
   "wb.p.next": "下一截止 · {title} {date}",
   "wb.p.project": "完整项目",
   "wb.l.hint": "{k} 切换 · Esc 返回",
-  "wb.l.workspace": "工作区"
+  "wb.l.workspace": "工作区",
+  "cc.open.send": "开启并发送",
+  "cc.open.cancel": "取消",
+  "set.theme": "外观",
+  "set.theme.system": "跟随系统",
+  "set.theme.light": "浅色",
+  "set.theme.dark": "深色"
 }

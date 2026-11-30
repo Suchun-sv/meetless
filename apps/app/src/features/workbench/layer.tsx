@@ -5,7 +5,7 @@ import { projectNeeds, type Id } from '@meetless/core';
 import { sidebarModel, topbarModel } from '@renderer/shell/model';
 import { Icon, MenuSheet, Text, type IconName, type MenuItem } from '@/components/ui';
 import { displayName, todayCount, useApp } from '@/state';
-import { colors, radius } from '@/theme';
+import { colors, radius, scheme } from '@/theme';
 import { projectDeadline } from '@/shell/projectDeadline';
 import { layer, PRIMARY, useLayer } from './model';
 
@@ -169,12 +169,12 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     marginBottom: 4,
-    ...(Platform.OS === 'web' ? ({ boxShadow: '0 0 0 1px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)' } as object) : { borderWidth: 1, borderColor: colors.border }),
+    ...(Platform.OS === 'web' ? ({ boxShadow: scheme === 'dark' ? '0 0 0 1px rgba(255,255,255,.08)' : '0 0 0 1px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.08)' } as object) : { borderWidth: 1, borderColor: colors.border }),
   },
   stat: { width: 44, paddingTop: 6, paddingBottom: 5, borderRadius: 8, alignItems: 'center', gap: 1 },
   num: { fontSize: 13, fontWeight: '600', lineHeight: 18, fontVariant: ['tabular-nums'] },
   lbl: { fontSize: 11, lineHeight: 14 },
-  sep: { width: 20, height: 1, backgroundColor: 'rgba(0,0,0,0.08)', marginVertical: 6 },
+  sep: { width: 20, height: 1, backgroundColor: colors.hairline, marginVertical: 6 },
   ico: { width: 36, height: 36, borderRadius: 8, alignItems: 'center', justifyContent: 'center' },
   badge: { position: 'absolute', top: 2, right: 1, minWidth: 16, height: 16, paddingHorizontal: 4, borderRadius: 8, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.sidebar },
   badgeT: { fontSize: 10, lineHeight: 12, fontWeight: '600' },

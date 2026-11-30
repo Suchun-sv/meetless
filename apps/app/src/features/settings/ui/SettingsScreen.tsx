@@ -5,6 +5,7 @@ import type { UpdateState } from '@meetless/client/bridge';
 import { hasCapability, IS_DESKTOP } from '@/bridge';
 import { Avatar, Button, Card, Screen, Segmented, Text } from '@/components/ui';
 import { LANG_LABEL, SUPPORTED_LOCALES } from '@/i18n';
+import { THEME_KEY, themePref, type ThemePref } from '@/theme';
 import { displayName, myProjects, useApp, useGo } from '@/state';
 import { space } from '@/theme';
 import { Row, SectionLabel } from '../../inputs/ui/common';
@@ -66,6 +67,30 @@ export function SettingsScreen() {
 
         <SectionLabel>{t('user.language')}</SectionLabel>
         <Segmented value={locale} onChange={setLocale} accessibilityLabel={t('user.language')} options={SUPPORTED_LOCALES.map((l) => ({ value: l, label: LANG_LABEL[l] }))} />
+
+        {Platform.OS === 'web' ? (
+          <>
+            <SectionLabel>{t('set.theme')}</SectionLabel>
+            <Segmented<ThemePref>
+              value={themePref()}
+              accessibilityLabel={t('set.theme')}
+              onChange={(v) => {
+                // Styles are built once from the palette: a change applies on reload.
+                try {
+                  localStorage.setItem(THEME_KEY, v);
+                } catch {
+                  /* not kept */
+                }
+                globalThis.location?.reload();
+              }}
+              options={[
+                { value: 'system', label: t('set.theme.system') },
+                { value: 'light', label: t('set.theme.light') },
+                { value: 'dark', label: t('set.theme.dark') },
+              ]}
+            />
+          </>
+        ) : null}
 
         <InboxAnalyzerRow />
 

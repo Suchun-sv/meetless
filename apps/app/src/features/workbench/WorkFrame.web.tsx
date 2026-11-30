@@ -9,7 +9,7 @@ import { createElement } from 'react';
 const ELECTRON = typeof window !== 'undefined' && (window as unknown as { meetlessShell?: { host?: string } }).meetlessShell?.host === 'electron';
 
 export function WorkFrame({ url, title }: { url: string; title: string }) {
-  const style = { border: 0, width: '100%', height: '100%', display: 'flex', flex: 1, background: '#fff' };
+  const style = { border: 0, width: '100%', height: '100%', display: 'flex', flex: 1, background: 'transparent' };
   if (ELECTRON) return createElement('webview', { src: url, partition: 'persist:meetless-work', allowpopups: 'true', style });
   return createElement('iframe', { src: url, title, style, allow: 'clipboard-read; clipboard-write; fullscreen', referrerPolicy: 'no-referrer' });
 }

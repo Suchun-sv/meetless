@@ -140,8 +140,10 @@ export function CcOpening({ onOpen }: { onOpen: () => void }) {
  * The bottom of the Claude Code chat: the input with send or stop for the owner; 「正在别处使用」 with
  * 刷新 when the session is open elsewhere; one line for anyone who is not the owner.
  */
-export function CcInput({ projectId, s, autoFocus }: { projectId: Id; s: CcSession; autoFocus?: boolean }) {
+export function CcInput({ projectId, s, autoFocus, ask, onOpen }: { projectId: Id; s: CcSession; autoFocus?: boolean; ask?: boolean; onOpen?: () => void }) {
   const { t } = useApp();
+  // workbench-v4: no 「开启」 block first; the first send asks once (the folder and session are made then).
+  const [asking, setAsking] = useState<string | null>(null);
   // A draft handed over (?draft=), else empty.
   const [text, setText] = useState(() => takeChatDraft(projectId) ?? '');
   const input = useRef<TextInput | null>(null);
@@ -171,6 +173,18 @@ export function CcInput({ projectId, s, autoFocus }: { projectId: Id; s: CcSessi
   const go = () => {
     const v = text;
     if (!v.trim() || s.running) return;
+    if (ask) {
+      setAsking(v);
+      return;
+    }
+    setText('');
+    void s.send(v);
+  };
+  const confirm = () => {
+    const v = asking;
+    setAsking(null);
+    onOpen?.();
+    if (!v) return;
     setText('');
     void s.send(v);
   };
@@ -184,6 +198,21 @@ export function CcInput({ projectId, s, autoFocus }: { projectId: Id; s: CcSessi
   const ph = t('cc.ph');
   const can = text.trim().length > 0 && !s.running;
   return (
+    <View style={styles.col}>
+      {asking !== null ? (
+        <View style={styles.ask} testID="cc-opening">
+          <Text size="sm" weight="semibold" tight>
+            {t('cc.open.title')}
+          </Text>
+          <Text size="sm" color="textSecondary">
+            {t('cc.open.body')}
+          </Text>
+          <View style={styles.permRow}>
+            <Button variant="primary" size="sm" label={t('cc.open.send')} onPress={confirm} testID="cc-open" />
+            <Button variant="ghost" size="sm" label={t('cc.open.cancel')} onPress={() => setAsking(null)} />
+          </View>
+        </View>
+      ) : null}
     <View style={styles.inp}>
       <TextInput
         ref={input}
@@ -206,6 +235,7 @@ export function CcInput({ projectId, s, autoFocus }: { projectId: Id; s: CcSessi
         </Pressable>
       )}
     </View>
+    </View>
   );
 }
 
@@ -220,11 +250,25 @@ const styles = StyleSheet.create({
   permInput: { backgroundColor: colors.surface, borderRadius: radius.md, paddingHorizontal: space[2], paddingVertical: space[1] + 2 },
   permRow: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
   opening: { gap: space[3], paddingVertical: space[4] },
+  col: { gap: space[2] },
+  ask: { gap: space[2], borderWidth: 1, borderColor: colors.border, borderRadius: radius.xl, padding: space[3], backgroundColor: colors.bg },
   note: { paddingVertical: space[3] },
   elsewhere: { flexDirection: 'row', alignItems: 'center', gap: space[2], backgroundColor: colors.surface, borderRadius: radius.lg, paddingHorizontal: space[3], paddingVertical: space[2] },
-  inp: { flexDirection: 'row', alignItems: 'flex-end', gap: space[2], borderWidth: 1, borderColor: colors.borderStrong, borderRadius: 22, paddingVertical: 6, paddingLeft: space[4], paddingRight: 6, backgroundColor: colors.textInverse },
+  inp: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: space[2],
+    borderWidth: 1,
+    borderColor: colors.borderStrong,
+    borderRadius: 20,
+    paddingVertical: 6,
+    paddingLeft: space[4],
+    paddingRight: 6,
+    backgroundColor: colors.bg,
+    ...(Platform.OS === 'web' ? ({ boxShadow: '0 2px 8px rgba(0,0,0,.04)' } as object) : null),
+  },
   inpText: { flex: 1, fontSize: 16, color: colors.text, minHeight: 34, maxHeight: 140, paddingVertical: 6, ...(Platform.OS === 'web' ? ({ outlineStyle: 'none' } as object) : null) },
-  send: { width: 34, height: 34, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
+  send: { width: 36, height: 36, borderRadius: radius.full, alignItems: 'center', justifyContent: 'center' },
   sendOn: { backgroundColor: colors.text },
   sendOff: { backgroundColor: colors.surface },
   stop: { backgroundColor: colors.text },

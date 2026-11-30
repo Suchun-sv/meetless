@@ -3,7 +3,7 @@ import { Platform, StyleSheet, View } from 'react-native';
 import type { Id } from '@meetless/core';
 import { useGlobalSearchParams, usePathname, useRouter, type Href } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { colors, layout, useLayout } from '@/theme';
+import { colors, layout, scheme, useLayout } from '@/theme';
 import { LayoutOverride } from '@/theme/layout';
 import { Notices } from '@/components/ui';
 import { ChatDock } from '@/slots/ChatDock';
@@ -177,7 +177,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     borderRadius: 12,
     overflow: 'hidden',
-    ...(Platform.OS === 'web' ? ({ boxShadow: '0 0 0 1px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.04)' } as object) : { borderWidth: 1, borderColor: colors.border }),
+    ...(Platform.OS === 'web' ? ({ boxShadow: scheme === 'dark' ? '0 0 0 1px rgba(255,255,255,.06)' : '0 0 0 1px rgba(0,0,0,.05),0 1px 2px rgba(0,0,0,.04)' } as object) : { borderWidth: 1, borderColor: colors.border }),
   },
   mainCard: { flex: 1, margin: 8, marginLeft: 0 },
   sidebarV4: { width: layout.sidebar, backgroundColor: colors.sidebar },

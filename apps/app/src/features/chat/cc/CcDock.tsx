@@ -6,7 +6,7 @@ import { Button, Segmented, Text } from '@/components/ui';
 import { useApp } from '@/state';
 import { colors, radius, space, useLayout } from '@/theme';
 import { CcHandoffSheet } from './CcHandoff';
-import { CcInput, CcOpening, CcThread } from './CcPanel';
+import { CcInput, CcThread } from './CcPanel';
 import type { ChatMode } from './model';
 import type { CcSession } from './useCcSession';
 
@@ -45,7 +45,6 @@ export function CcDock({ projectId, s }: { projectId: Id; s: CcSession }) {
   useEffect(() => {
     if (s.running) setExpanded(true);
   }, [s.running]);
-  if (s.needsOpening) return <CcOpening onOpen={s.open} />;
   const last = [...s.rows].reverse().find((r) => r.kind === 'assistant' || r.kind === 'user');
   const pending = s.rows.some((r) => r.kind === 'permission' && r.state === 'pending');
   const open = expanded || pending;
@@ -75,7 +74,7 @@ export function CcDock({ projectId, s }: { projectId: Id; s: CcSession }) {
           <CcThread s={s} style={styles.thread} />
         </View>
       )}
-      <CcInput projectId={projectId} s={s} />
+      <CcInput projectId={projectId} s={s} ask={s.needsOpening} onOpen={s.open} />
     </View>
   );
 }

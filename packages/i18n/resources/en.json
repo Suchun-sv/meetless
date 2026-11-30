@@ -1524,5 +1524,11 @@
   "wb.p.next": "Next · {title} {date}",
   "wb.p.project": "Full project",
   "wb.l.hint": "{k} switch · Esc back",
-  "wb.l.workspace": "Workspace"
+  "wb.l.workspace": "Workspace",
+  "cc.open.send": "Start and send",
+  "cc.open.cancel": "Cancel",
+  "set.theme": "Appearance",
+  "set.theme.system": "System",
+  "set.theme.light": "Light",
+  "set.theme.dark": "Dark"
 }
