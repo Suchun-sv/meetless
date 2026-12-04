@@ -124,6 +124,13 @@ class WebBridge implements MeetlessBridge {
     this.storage = opts.storage ?? defaultStorage();
     this.readCsrf = opts.readCsrf ?? defaultReadCsrf;
     this.backoff = opts.minBackoffMs ?? 250;
+    // A phone browser (or a sleeping laptop) can lose the socket without a close: when the page shows
+    // again, or the network comes back, reopen it and resume from the cursor.
+    const g = globalThis as unknown as { document?: { addEventListener(t: string, f: () => void): void; visibilityState?: string }; addEventListener?: (t: string, f: () => void) => void };
+    g.document?.addEventListener('visibilitychange', () => {
+      if (g.document?.visibilityState === 'visible') this.reconnectNow();
+    });
+    g.addEventListener?.('online', () => this.reconnectNow());
   }
 
   // ---------------------------------------------------------------- http
@@ -323,6 +330,25 @@ class WebBridge implements MeetlessBridge {
       if (!greeted) return void this.recheckThenReconnect();
       this.scheduleReconnect();
     };
+  }
+
+  /** Drops the socket (if any) and connects again at once; the subscribe resumes from the cursor. */
+  private reconnectNow(): void {
+    if (!this.session) return;
+    const old = this.ws;
+    this.ws = null;
+    if (old) {
+      old.onclose = old.onmessage = old.onerror = old.onopen = null;
+      try {
+        old.close();
+      } catch {
+        /* already gone */
+      }
+    }
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.backoff = this.opts.minBackoffMs ?? 250;
+    this.connect();
   }
 
   private async recheckThenReconnect(): Promise<void> {

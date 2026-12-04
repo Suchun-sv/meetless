@@ -4,6 +4,7 @@
  * bridge (@meetless/client/web): online only, the visible log held in memory and refetched on every
  * start, nothing queued; it reuses the client's sync protocol and API caller.
  */
+import { AppState } from 'react-native';
 import { digest, CryptoDigestAlgorithm } from 'expo-crypto';
 import type { DomainEvent, Id, Seq } from '@meetless/core';
 import { APP_ROUTE_NAMES, type ApiRequest, type ApiResponse, type AppApiName } from '@meetless/api';
@@ -52,7 +53,32 @@ class NativeBridge implements MeetlessBridge {
   private loaded: Promise<void> | null = null;
   private locale: string | null = null;
 
-  constructor(private readonly opts: { systemLocales: string[] }) {}
+  constructor(private readonly opts: { systemLocales: string[] }) {
+    // iOS suspends the app in the background and its socket can die without a close (nor does JS see
+    // the server's pings): coming back to the foreground always reopens it and resumes from the cursor.
+    AppState.addEventListener('change', (s) => {
+      if (s === 'active') this.reconnectNow();
+    });
+  }
+
+  /** Drops the socket (if any) and connects again at once; the subscribe resumes from the cursor. */
+  private reconnectNow(): void {
+    if (!this.stored) return;
+    const old = this.ws;
+    this.ws = null;
+    if (old) {
+      old.onclose = old.onmessage = old.onerror = old.onopen = null;
+      try {
+        old.close();
+      } catch {
+        /* already gone */
+      }
+    }
+    if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
+    this.reconnectTimer = null;
+    this.backoff = 250;
+    this.connect();
+  }
 
   // ---------------------------------------------------------------- http
 

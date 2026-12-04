@@ -43,6 +43,8 @@ export interface ClientNodeOptions {
   host?: Exclude<ClientSnapshot['host'], 'web'>;
   minBackoffMs?: number;
   maxBackoffMs?: number;
+  /** No ping or message for this long: the connection is taken as dead and reopened (default 45 s). */
+  silentMs?: number;
   /** Asks the user for a repository folder (Electron dialog). `hint` is only honoured by dev hosts. */
   pickDirectory?: (hint?: string) => Promise<string | null>;
   /** Diagnostics sink (main-process log file). Never receives tokens. */
@@ -301,7 +303,28 @@ export class ClientNode implements MeetlessBridge {
     const ws = new WebSocket(`${s.serverUrl.replace(/^http/, 'ws')}/v1/ws`, { headers: { authorization: `Bearer ${s.token}` } });
     this.ws = ws;
     this.setStatus({ state: 'connecting' });
+    // A connection can die without a close (sleep and wake, a VPN or proxy switching networks): the
+    // socket stays "open" and nothing arrives any more. The server pings every 15 s; 45 s without a
+    // ping or a message means the connection is gone: drop it, and the close handler reconnects and
+    // resumes from the cursor.
+    let heard = Date.now();
+    const heardNow = () => {
+      heard = Date.now();
+    };
+    ws.on('open', heardNow);
+    ws.on('ping', heardNow);
+    ws.on('pong', heardNow);
+    const watchdog = setInterval(() => {
+      if (this.ws !== ws) return clearInterval(watchdog);
+      if (Date.now() - heard < (this.opts.silentMs ?? 45_000)) return;
+      this.opts.log?.('sync connection silent: reconnecting');
+      clearInterval(watchdog);
+      ws.terminate();
+    }, 10_000);
+    watchdog.unref?.();
+    ws.on('close', () => clearInterval(watchdog));
     ws.on('message', (raw) => {
+      heardNow();
       let m: ServerMessage;
       try {
         m = JSON.parse(String(raw)) as ServerMessage;
