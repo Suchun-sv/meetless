@@ -306,3 +306,14 @@ export function useCols() {
     () => wsCols,
   );
 }
+
+/** Open a page in the project's workspace (a need's Paseo workspace); no listener = no workspace here. */
+const openSubs = new Set<(v: { projectId: string; url: string }) => void>();
+export const wsOpen = {
+  has: () => openSubs.size > 0,
+  emit: (v: { projectId: string; url: string }) => openSubs.forEach((f) => f(v)),
+  on: (f: (v: { projectId: string; url: string }) => void) => {
+    openSubs.add(f);
+    return () => void openSubs.delete(f);
+  },
+};

@@ -5,6 +5,7 @@
  * detail; a submit that throws shows the network notice.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { NeedPaseo } from '@/features/paseo/NeedPaseo';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { Avatar, Button, Pill, Sheet, Status, Text, TextField } from '@/components/ui';
 import { useRouter, type Href } from 'expo-router';
@@ -371,6 +372,8 @@ export function NeedDetail({ projectId, needId, onClose }: { projectId: Id; need
   return (
     <ScrollView style={{ flex: 1 }} contentContainerStyle={styles.pad} testID="drawer" keyboardShouldPersistTaps="handled">
       <Header vm={vm} projectId={projectId} b={b} onClose={onClose} />
+
+      <NeedPaseo projectId={projectId} needId={n.id} code={n.code} title={n.title} />
 
       {vm.handoffs.map((h) => (
         <HandoffBlock key={h.id} need={n} h={h} />

@@ -301,6 +301,20 @@ export interface ApiSpec {
   'workbench.agentSync': { req: { projectId: Id; links: WorkLinkInput[] }; res: Workbench };
   /** Saves the project's workspace layout (panes and which tabs sit in each); the caller's own. */
   'workbench.setLayout': { req: { projectId: Id; layout: WorkLayout }; res: Workbench };
+  /** Paseo workspaces bound to the project's needs, with what the plugin last saw of them. */
+  'paseo.get': { req: { projectId: Id }; res: PaseoView };
+  /** Binds (on) or unbinds an existing Paseo workspace to a need. */
+  'paseo.bind': { req: { projectId: Id; needId: Id; workspaceId: string; on: boolean }; res: PaseoView };
+  /** Asks the plugin to create a workspace for the need (and start an agent on it); bound once made. */
+  'paseo.create': { req: { projectId: Id; needId: Id; title: string; cwd?: string; worktree?: boolean; startAgent?: boolean }; res: PaseoView };
+  /** Drops a failed create request from the list. */
+  'paseo.dismiss': { req: { projectId: Id; requestId: string }; res: PaseoView };
+  /** The Paseo plugin: what the daemon has now. Answers with the bound workspaces per project. */
+  'paseo.agentSnapshot': { req: PaseoSnapshot; res: { binds: Record<Id, string[]> } };
+  /** The Paseo plugin: create requests not yet done. */
+  'paseo.agentRequests': { req: Record<string, never>; res: { items: PaseoRequest[] } };
+  /** The Paseo plugin: a create request is done (workspaceId) or failed (error). */
+  'paseo.agentDone': { req: { requestId: string; workspaceId?: string; error?: string }; res: { ok: true } };
 }
 
 /** 工作台 tabs: `paseo` a Paseo workspace, `code` a code-server folder, `web` any page. */
@@ -332,6 +346,59 @@ export interface Workbench {
   links: WorkLink[];
   managedAt: IsoTime | null;
   layout: WorkLayout | null;
+}
+
+/** One Paseo agent (session) as the plugin last saw it. */
+export interface PaseoAgentInfo {
+  id: string;
+  title: string | null;
+  status: 'initializing' | 'idle' | 'running' | 'error' | 'closed';
+  /** Waiting on the user (finished, error or a permission). */
+  attention: boolean;
+  updatedAt: IsoTime | null;
+}
+export interface PaseoWorkspaceInfo {
+  id: string;
+  title: string;
+  cwd: string;
+  /** Paseo's project (the repo's folder name). */
+  project: string;
+  agents: PaseoAgentInfo[];
+}
+export interface PaseoSnapshot {
+  serverId: string;
+  webBase: string;
+  workspaces: PaseoWorkspaceInfo[];
+  /** Workspaces the plugin links to each Meetless project (its folder mapping). */
+  homes: Record<Id, string[]>;
+}
+export interface PaseoRequest {
+  id: string;
+  projectId: Id;
+  needId: Id;
+  needCode: string;
+  needTitle: string;
+  title: string;
+  cwd: string | null;
+  worktree: boolean;
+  startAgent: boolean;
+  /** The need's meetless:// link, for the agent's first prompt. */
+  link: string;
+  at: IsoTime;
+  error?: string | null;
+}
+export interface PaseoView {
+  serverId: string | null;
+  webBase: string | null;
+  /** When the plugin last reported; null = never. */
+  at: IsoTime | null;
+  workspaces: PaseoWorkspaceInfo[];
+  /** Workspace ids linked to this project in Paseo (listed first when binding). */
+  home: string[];
+  /** needId → bound workspace ids. */
+  binds: Record<Id, string[]>;
+  /** This project's create requests still pending or failed. */
+  requests: PaseoRequest[];
 }
 
 export type InboxRemoveMode = 'hide' | 'undo';

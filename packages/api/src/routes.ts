@@ -125,6 +125,13 @@ export const API_ROUTES = {
   'workbench.set': { method: 'POST', path: '/v1/projects/:projectId/workbench', auth: 'user', from: ['app'] },
   'workbench.setLayout': { method: 'POST', path: '/v1/projects/:projectId/workbench-layout', auth: 'user', from: ['app'] },
   'workbench.agentSync': { method: 'POST', path: '/v1/projects/:projectId/agent-workbench', auth: 'agent', from: ['mcp'] },
+  'paseo.get': { method: 'GET', path: '/v1/projects/:projectId/paseo', auth: 'user', from: ['app'] },
+  'paseo.bind': { method: 'POST', path: '/v1/projects/:projectId/paseo-bind', auth: 'user', from: ['app'] },
+  'paseo.create': { method: 'POST', path: '/v1/projects/:projectId/paseo-new', auth: 'user', from: ['app'] },
+  'paseo.dismiss': { method: 'POST', path: '/v1/projects/:projectId/paseo-dismiss', auth: 'user', from: ['app'] },
+  'paseo.agentSnapshot': { method: 'POST', path: '/v1/agent-paseo/snapshot', auth: 'agent', from: ['mcp'] },
+  'paseo.agentRequests': { method: 'GET', path: '/v1/agent-paseo/requests', auth: 'agent', from: ['mcp'] },
+  'paseo.agentDone': { method: 'POST', path: '/v1/agent-paseo/requests/:requestId', auth: 'agent', from: ['mcp'] },
 } as const satisfies Record<ApiName, RouteDef>;
 
 type FromOf<K extends ApiName> = (typeof API_ROUTES)[K]['from'][number];

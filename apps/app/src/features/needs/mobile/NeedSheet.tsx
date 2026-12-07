@@ -21,6 +21,7 @@ import { themeTone } from '../ui/kit';
 import { NeedTrailSheet } from '../../lineage/NeedTrail';
 import { DeleteNeedSheet, DESTRUCTIVE } from './DeleteNeed';
 import { NeedReferences } from '@/features/references/NeedReferences';
+import { NeedPaseo } from '@/features/paseo/NeedPaseo';
 
 const EXT_MENU: NeedStatus[] = ['todo', 'doing', 'partial', 'met', 'moved', 'dropped'];
 const HYP_MENU: NeedStatus[] = ['testing', 'held', 'refuted', 'parked'];
@@ -222,6 +223,7 @@ export function NeedSheet({ projectId, needId, onClose }: { projectId: Id; needI
           </Pressable>
           {pick === 'owner' ? <OwnerEdit n={n} b={b} /> : null}
           <NeedReferences projectId={projectId} needId={n.id} />
+          <NeedPaseo projectId={projectId} needId={n.id} code={n.code} title={n.title} />
         </View>
 
         {vm.source.quote ? (

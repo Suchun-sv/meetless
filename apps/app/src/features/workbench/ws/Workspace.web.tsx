@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from 'react';
 import type { WorkLayout, WorkLink } from '@meetless/api';
 import type { Id } from '@meetless/core';
-import { detachedPanes, kindOf, MAC_INSET, MAX_PANES, ownLinks, publishCols, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsPrefs, wsShortcuts } from '../model';
+import { detachedPanes, kindOf, MAC_INSET, MAX_PANES, ownLinks, publishCols, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsOpen, wsPrefs, wsShortcuts } from '../model';
 import { injectWsCss } from './css';
 import { WsIcon } from './icons';
 import { WsFrame, type FrameHandle, type FrameState } from './WsFrame';
@@ -224,6 +224,19 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
           focusPane(i);
         }
       }
+    });
+  });
+  // A need's Paseo workspace or session (NeedPaseo): show its tab in the focused pane, adding it if new.
+  useEffect(() => {
+    if (satellite) return;
+    return wsOpen.on((v) => {
+      if (v.projectId !== projectId) return;
+      const bare = (u: string) => u.split('?')[0]!.replace(/\/+$/, '');
+      const hit = links.find((l) => bare(l.url) === bare(v.url));
+      const i = slots.includes(focused) ? focused : (slots[0] ?? 0);
+      if (!hit) return void addLink(i, v.url);
+      openHere(i, hit.id);
+      if (v.url !== hit.url) setTimeout(() => frames.current[hit.id]?.load(v.url), 300);
     });
   });
   // An iframe taking focus blurs the window: the pane it sits in becomes the focused one.
