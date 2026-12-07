@@ -1560,5 +1560,10 @@
   "wb.px.ago.min": "{n} min ago",
   "wb.px.ago.hour": "{n} h ago",
   "wb.px.ago.day": "{n} d ago",
-  "wb.px.done": "Done"
+  "wb.px.done": "Done",
+  "wb.px.tab": "Sessions",
+  "wb.px.empty": "No Paseo workspace is bound in this project yet. Open a need and bind or create one in its Paseo row.",
+  "wb.px.loose": "This project's workspaces bound to no need",
+  "wb.px.bindTo": "Bind to a need",
+  "wb.px.searchNeed": "Search needs"
 }

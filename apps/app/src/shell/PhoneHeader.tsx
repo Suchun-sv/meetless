@@ -39,11 +39,12 @@ const TITLE: Record<string, MessageKey> = {
   deleted: 'xp.recentlyDeleted',
 };
 
-/** The project's five segments (mobile-v1 decision 2: no timeline segment, inputs live in 脉络; 参考 added for references). */
+/** The project's six segments (会话 added 2026-12-07) (mobile-v1 decision 2: no timeline segment, inputs live in 脉络; 参考 added for references). */
 const SEGMENTS = [
   { key: 'board', label: 'nav.board', href: (pid: Id) => routeToHref({ view: 'board', projectId: pid }) },
   { key: 'trail', label: 'view.lineage', href: (pid: Id) => `/p/${encodeURIComponent(pid)}/lineage` as Href },
   { key: 'references', label: 'nav.references', href: (pid: Id) => routeToHref({ view: 'references', projectId: pid }) },
+  { key: 'sessions', label: 'wb.px.tab', href: (pid: Id) => `/p/${encodeURIComponent(pid)}/sessions` as Href },
   { key: 'artifacts', label: 'nav.artifacts', href: (pid: Id) => routeToHref({ view: 'artifacts', projectId: pid }) },
   { key: 'deliveries', label: 'nav.deliveries', href: (pid: Id) => routeToHref({ view: 'deliveries', projectId: pid }) },
 ] as const satisfies readonly { key: string; label: MessageKey; href: (pid: Id) => Href }[];
@@ -55,7 +56,7 @@ export function phoneHeaderKind(path: string): 'mine' | 'inbox' | 'list' | 'proj
   if (path === '/inbox') return 'inbox';
   if (path === '/projects' || path === '/confirm') return 'list';
   const m = /^\/p\/[^/]+(\/[^/]+)?\/?$/.exec(path);
-  if (m && (!m[1] || ['/board', '/lineage', '/references', '/artifacts', '/deliveries'].includes(m[1]))) return 'project';
+  if (m && (!m[1] || ['/board', '/lineage', '/references', '/sessions', '/artifacts', '/deliveries'].includes(m[1]))) return 'project';
   // A need's sheet (03) and its trail (07) open over the project page.
   if (/^\/p\/[^/]+\/(need|lineage)\/[^/]+\/?$/.test(path)) return 'project';
   return 'compact';

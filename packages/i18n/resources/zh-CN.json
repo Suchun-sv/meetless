@@ -1560,5 +1560,10 @@
   "wb.px.ago.min": "{n} 分钟前",
   "wb.px.ago.hour": "{n} 小时前",
   "wb.px.ago.day": "{n} 天前",
-  "wb.px.done": "完成"
+  "wb.px.done": "完成",
+  "wb.px.tab": "会话",
+  "wb.px.empty": "这个项目还没有绑定 Paseo workspace。点开一条需求，在「Paseo」一行绑定或新建。",
+  "wb.px.loose": "本项目里还没绑定需求的 workspace",
+  "wb.px.bindTo": "绑定到需求",
+  "wb.px.searchNeed": "搜索需求"
 }

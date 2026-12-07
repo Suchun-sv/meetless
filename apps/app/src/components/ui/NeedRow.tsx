@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Path } from 'react-native-svg';
 import type { Id, NeedStatus } from '@meetless/core';
@@ -74,13 +75,15 @@ export interface NeedRowProps {
   /** Hairline above the row, starting at the text (not full width). */
   divider?: boolean;
   testID?: string;
+  /** Shown before the status (e.g. the need's Paseo sessions). */
+  trailing?: ReactNode;
 }
 
 /**
  * One need row (mobile-v1, 01/02/09): check circle, code (mono, grey), 「仅你可见」 for a private need,
  * title (one line), status in colour. Shared by 我的, the project 需求 list and 交付.
  */
-export function NeedRow({ needId, depth = 0, onPress, check = true, divider, testID }: NeedRowProps) {
+export function NeedRow({ needId, depth = 0, onPress, check = true, divider, testID, trailing }: NeedRowProps) {
   const { live, t } = useApp();
   const n = live.needs[needId];
   if (!n) return null;
@@ -100,6 +103,7 @@ export function NeedRow({ needId, depth = 0, onPress, check = true, divider, tes
         <Text size="md" color={done ? 'textTertiary' : 'text'} numberOfLines={1} style={{ flex: 1 }} tight>
           {n.title}
         </Text>
+        {trailing}
         <Text size="sm" color={statusColor(n.status)} tight>
           {t(`st.${n.status}` as MessageKey)}
         </Text>

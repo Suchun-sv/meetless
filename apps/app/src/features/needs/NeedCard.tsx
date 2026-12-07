@@ -4,6 +4,7 @@ import { useApp } from '@/state';
 import { colors, space } from '@/theme';
 import type { CardVM, HandoffLineVM } from './model/board';
 import { Row, themeTone } from './ui/kit';
+import { PaseoBadge } from '@/features/paseo/NeedPaseo';
 
 /** A handoff as one line of text (`ho.from` / `ho.to` / `ho.fromTo` plus state); sent to me and unanswered reads in the info tone. */
 export function HandoffText({ h }: { h: HandoffLineVM }) {
@@ -18,7 +19,8 @@ export function HandoffText({ h }: { h: HandoffLineVM }) {
 
 /** A board card: code, only-me mark, status, title, who asked and evidence, then handoff or To-confirm mark and the owner. */
 export function NeedCard({ c, selected, onPress }: { c: CardVM; selected?: boolean; onPress: () => void }) {
-  const { t } = useApp();
+  const { t, live } = useApp();
+  const pid = live.needs[c.id]?.projectId;
   const who = c.requester.self ? t('card.self') : c.requester.name;
   const meta = c.evidence > 0 ? `${who}  ${t('card.evidence', { n: c.evidence })}` : who;
   return (
@@ -33,6 +35,7 @@ export function NeedCard({ c, selected, onPress }: { c: CardVM; selected?: boole
           </Text>
         ) : null}
         <View style={{ flex: 1 }} />
+        {pid ? <PaseoBadge projectId={pid} needId={c.id} /> : null}
         <Status label={t(`st.${c.status}`)} tone={themeTone(c.tone)} />
       </Row>
       <Text size="sm" weight="medium" numberOfLines={3}>

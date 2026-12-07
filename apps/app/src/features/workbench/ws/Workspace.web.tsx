@@ -6,6 +6,8 @@ import { injectWsCss } from './css';
 import { WsIcon } from './icons';
 import { WsFrame, type FrameHandle, type FrameState } from './WsFrame';
 import { setCover } from './views';
+import { useApp } from '@/state';
+import { usePaseo, wksOf } from '../../paseo/model';
 
 /*
  * The workspace layer (workbench-v3 W1), a port of Gleeok's panes: 1–3 cards side by side, each with
@@ -78,6 +80,20 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   const detached = satellite ? [] : detachedPanes(prefs, Math.max(tick, Date.now() - 1000));
   const links = useMemo(() => data?.links ?? [], [data]);
   const map = useLinkMap(links);
+  // A Paseo tab shows its workspace's title and the needs it is bound to (N12).
+  const { live: state } = useApp();
+  const px = usePaseo(projectId).data;
+  const paseoTag = useMemo(() => {
+    const out = new Map<string, { title: string | null; codes: string[] }>();
+    if (!px) return out;
+    for (const l of links) {
+      const w = l.kind === 'paseo' ? wksOf(l.url) : null;
+      if (!w) continue;
+      const codes = Object.entries(px.binds).filter(([, ids]) => ids.includes(w)).map(([nid]) => state.needs[nid]?.code).filter((c): c is string => !!c);
+      out.set(l.id, { title: px.workspaces.find((x) => x.id === w)?.title || null, codes });
+    }
+    return out;
+  }, [px, links, state.needs]);
   const base = useMemo(() => reconcile(links, data?.layout ?? null), [links, data?.layout]);
   const [live, setLive] = useState<Layout | null>(null);
   const L = live ?? base;
@@ -428,10 +444,10 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
                     if (!l) return null;
                     const on = !isNew && p.active === id;
                     return (
-                      <div key={id} className={`ws-tab${on ? ' active' : ''}`} title={`${l.label}\n${l.url}`} onPointerDown={(e) => startTabDrag(e, i, id)} onAuxClick={(e) => e.button === 1 && closeTab(i, id)}>
+                      <div key={id} className={`ws-tab${on ? ' active' : ''}`} title={`${paseoTag.get(id)?.title || l.label}\n${l.url}`} onPointerDown={(e) => startTabDrag(e, i, id)} onAuxClick={(e) => e.button === 1 && closeTab(i, id)}>
                         <Fav link={l} />
-                        <span className="title">{l.label}</span>
-                        {l.managed ? <span className="auto">自动</span> : null}
+                        <span className="title">{paseoTag.get(id)?.title || l.label}</span>
+                        {paseoTag.get(id)?.codes.length ? <span className="need">{paseoTag.get(id)!.codes.join(' ')}</span> : l.managed ? <span className="auto">自动</span> : null}
                         <button className="close" title="关闭" onClick={(e) => (e.stopPropagation(), closeTab(i, id))}>
                           <WsIcon name="x" size={13} />
                         </button>

@@ -5,6 +5,7 @@
 import { useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, View } from 'react-native';
 import { Button, CheckCircle, NeedRow, statusColor, Text } from '@/components/ui';
+import { PaseoBadge } from '@/features/paseo/NeedPaseo';
 import { statusCommand } from '../model/edit';
 import { runCmds } from '../../confirm/model/run';
 import { useApp, useGo } from '@/state';
@@ -67,6 +68,7 @@ function HypLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => void
         <Text size="md" color={done ? 'textTertiary' : 'text'} numberOfLines={1} style={{ flex: 1 }} tight>
           {n.title}
         </Text>
+        <PaseoBadge projectId={n.projectId} needId={n.id} />
         {n.kind === 'hyp' ? (
           <Pressable testID="m-hyp-status" accessibilityRole="button" disabled={busy} hitSlop={10} onPress={() => setMenu((m) => !m)}>
             <Text size="sm" tight color={statusColor(n.status)}>{`${t(`st.${n.status}`)} ⌄`}</Text>
@@ -98,7 +100,7 @@ function NeedLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => voi
   if (row.need.kind === 'hyp' || row.need.privateTo !== null) return <HypLine row={row} onOpen={onOpen} divider={divider} />;
   return (
     <View style={styles.rowPad}>
-      <NeedRow testID="m-need" needId={row.need.id} depth={row.nested ? 1 : 0} divider={divider} onPress={() => onOpen(row.need)} />
+      <NeedRow testID="m-need" needId={row.need.id} depth={row.nested ? 1 : 0} divider={divider} onPress={() => onOpen(row.need)} trailing={<PaseoBadge projectId={row.need.projectId} needId={row.need.id} />} />
     </View>
   );
 }

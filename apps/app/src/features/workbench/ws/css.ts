@@ -23,6 +23,7 @@ export const WS_CSS = `
 .ws-tab .fav.none{background:transparent}
 .ws-tab .title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .ws-tab .auto{flex:none;font-size:11px;line-height:14px;color:${ws.ink3}}
+.ws-tab .need{flex:none;font-size:11px;line-height:16px;padding:0 5px;border-radius:4px;background:${ws.press};color:${ws.text};font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .ws-tab .close{display:grid;place-items:center;flex:none;width:16px;height:16px;border-radius:4px;color:${ws.ink3};opacity:0;transition:opacity 120ms ${E},background 120ms ${E}}
 .ws-tab:hover .close,.ws-tab.active .close{opacity:1}
 .ws-tab .close:hover{background:${ws.press};color:${ws.text}}

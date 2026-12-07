@@ -12,6 +12,28 @@ type RawApi = (name: string, input: Record<string, unknown>) => Promise<{ ok: tr
 const cache = new Map<Id, PaseoView>();
 const subs = new Set<() => void>();
 const notify = () => subs.forEach((f) => f());
+/** One poller per project however many rows, sheets and tabs read it. */
+const pollers = new Map<Id, { users: number; timer: ReturnType<typeof setTimeout> | null; api: RawApi }>();
+
+async function fetchNow(projectId: Id, api: RawApi, name = 'paseo.get', input: Record<string, unknown> = {}): Promise<string | null> {
+  const r = await api(name, { projectId, ...input });
+  if (!r.ok) return r.code;
+  cache.set(projectId, r.data as PaseoView);
+  notify();
+  return null;
+}
+
+function schedule(projectId: Id) {
+  const p = pollers.get(projectId);
+  if (!p) return;
+  const pending = (cache.get(projectId)?.requests ?? []).some((r) => !r.error);
+  p.timer = setTimeout(async () => {
+    const q = pollers.get(projectId);
+    if (!q) return;
+    await fetchNow(projectId, q.api).catch(() => null);
+    schedule(projectId);
+  }, pending ? 3_000 : 10_000);
+}
 
 export function usePaseo(projectId: Id) {
   const { api: apiNow } = useApp();
@@ -22,28 +44,45 @@ export function usePaseo(projectId: Id) {
     () => cache.get(projectId) ?? null,
     () => cache.get(projectId) ?? null,
   );
-  const call = useCallback(
-    async (name: string, input: Record<string, unknown>): Promise<string | null> => {
-      const r = await apiRef.current(name, { projectId, ...input });
-      if (!r.ok) return r.code;
-      cache.set(projectId, r.data as PaseoView);
-      notify();
-      return null;
-    },
-    [projectId],
-  );
-  const pending = (data?.requests ?? []).some((r) => !r.error);
   useEffect(() => {
-    void call('paseo.get', {});
-    const t = setInterval(() => void call('paseo.get', {}), pending ? 3_000 : 10_000);
-    return () => clearInterval(t);
-  }, [call, pending]);
+    const api: RawApi = (n, i) => apiRef.current(n, i);
+    const p = pollers.get(projectId);
+    if (p) p.users++;
+    else {
+      pollers.set(projectId, { users: 1, timer: null, api });
+      void fetchNow(projectId, api).then(() => schedule(projectId));
+    }
+    return () => {
+      const q = pollers.get(projectId);
+      if (!q) return;
+      if (--q.users <= 0) {
+        if (q.timer) clearTimeout(q.timer);
+        pollers.delete(projectId);
+      }
+    };
+  }, [projectId]);
+  const call = useCallback((name: string, input: Record<string, unknown>) => fetchNow(projectId, apiRef.current, name, input), [projectId]);
   return {
     data,
     bind: (needId: Id, workspaceId: string, on: boolean) => call('paseo.bind', { needId, workspaceId, on }),
     create: (input: { needId: Id; title: string; cwd?: string; worktree: boolean; startAgent: boolean }) => call('paseo.create', input),
     dismiss: (requestId: string) => call('paseo.dismiss', { requestId }),
   };
+}
+
+/** The workspace id in a Paseo workspace page address. */
+export function wksOf(url: string): string | null {
+  return /\/workspace\/([\w-]+)/.exec(url)?.[1] ?? null;
+}
+
+/** needId → its bound workspaces' combined state, for list rows. */
+export function needState(v: PaseoView | null, needId: Id): { state: WsState; sessions: number } | null {
+  const ids = v?.binds[needId];
+  if (!v || !ids?.length) return null;
+  const ws = ids.map((id) => v.workspaces.find((w) => w.id === id));
+  const states = ws.map(wsState);
+  const state: WsState = states.includes('attention') ? 'attention' : states.includes('running') ? 'running' : states.includes('idle') ? 'idle' : 'gone';
+  return { state, sessions: ws.reduce((n, w) => n + (w?.agents.length ?? 0), 0) };
 }
 
 export function wsUrl(v: PaseoView, wks: string, agentId?: string): string | null {
