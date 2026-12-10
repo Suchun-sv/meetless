@@ -121,6 +121,12 @@ function Wide({ children }: { children: ReactNode }) {
     });
     if (Platform.OS !== 'web' || typeof window === 'undefined') return offBridge;
     const onKey = (e: KeyboardEvent) => {
+      // Holding Tab (key repeat) opens the switcher; a tap still moves the focus.
+      if (e.key === 'Tab' && e.repeat && !e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && !e.isComposing) {
+        e.preventDefault();
+        if (!switcher.isOpen()) switcher.open();
+        return;
+      }
       // ⌘N: a new need (and its workspace) in the current project. Pages keep their own ⌘N.
       if ((MAC_KEYS ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyN' && now.current.pid && !switcher.isOpen()) {
         e.preventDefault();

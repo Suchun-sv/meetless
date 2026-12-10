@@ -307,6 +307,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       const stop = () => (e.preventDefault(), e.stopPropagation());
       const len = s.rows.length;
       if (k === 'Escape') return stop(), switcher.close();
+      // The Tab held to open the panel keeps repeating: not a drill.
+      if (k === 'Tab' && e.repeat) return stop();
       if (prim && e.code === 'KeyL') {
         stop();
         st.current.cycling = true;

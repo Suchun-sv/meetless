@@ -1,3 +1,4 @@
+import { tabHold } from './tab-hold';
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, resolve, sep } from 'node:path';
@@ -305,6 +306,7 @@ function runApp(): void {
       // before-input-event): matched here, handled by the renderer (features/workbench/model.ts).
       guest.on('before-input-event', (ev, input) => {
         // Never touch a key while an input method is composing (Chinese, Japanese, Korean).
+        if (tabHold(guest, ev, input, () => (wc.focus(), wc.send(PUSH_CHANNEL, { type: 'wsShortcut', name: 'switcher' })))) return;
         if (input.type !== 'keyDown' || input.isComposing || input.key === 'Process') return;
         const name = wsShortcutName(input);
         if (!name) return;
