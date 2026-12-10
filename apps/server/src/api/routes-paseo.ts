@@ -90,6 +90,28 @@ function setBind(s: Stored, projectId: Id, needId: Id, wks: string, on: boolean)
 }
 
 export const PASEO_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
+  'paseo.overview': async ({ p, deps }) => {
+    const { cur } = await load(deps, p.userId);
+    const readable = deps.service.readable(p.userId);
+    const ws = new Map((cur.snap?.workspaces ?? []).map((w) => [w.id, w]));
+    const byProject: Record<Id, { waiting: number; running: number; lastAt: string | null }> = {};
+    const pids = new Set([...Object.keys(cur.snap?.homes ?? {}), ...Object.keys(cur.binds ?? {})]);
+    for (const pid of pids) {
+      if (!readable.has(pid)) continue;
+      const ids = new Set([...(cur.snap?.homes?.[pid] ?? []), ...Object.values(cur.binds?.[pid] ?? {}).flat()]);
+      let waiting = 0;
+      let running = 0;
+      let lastAt: string | null = null;
+      for (const id of ids)
+        for (const a of ws.get(id)?.agents ?? []) {
+          if (a.attention) waiting++;
+          else if (a.status === 'running' || a.status === 'initializing') running++;
+          if (a.updatedAt && (!lastAt || a.updatedAt > lastAt)) lastAt = a.updatedAt;
+        }
+      byProject[pid] = { waiting, running, lastAt };
+    }
+    return { byProject };
+  },
   'paseo.get': async ({ p, req, deps }) => {
     const projectId = reqString(req.projectId, 'projectId');
     member(deps, p.userId, projectId);
@@ -134,6 +156,32 @@ export const PASEO_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
     await save(next);
     return view(next, projectId);
   },
+  'paseo.createProject': async ({ p, req, deps }) => {
+    const projectId = reqString(req.projectId, 'projectId');
+    member(deps, p.userId, projectId);
+    const proj = deps.service.current.projects[projectId]!;
+    const cwd = reqString(req.cwd, 'cwd').trim();
+    if (!/^~?\/[^\0]{1,300}$/.test(cwd) || cwd.includes('..')) throw new ApiError('BAD_REQUEST', { field: 'cwd' });
+    const { cur, save } = await load(deps, p.userId);
+    const r: PaseoRequest = {
+      id: `pr-${randomUUID().slice(0, 8)}`,
+      projectId,
+      needId: '',
+      needCode: '',
+      needTitle: proj.name,
+      title: (reqString(req.title, 'title').trim() || proj.name).slice(0, 120),
+      cwd,
+      worktree: false,
+      startAgent: req.startAgent === true,
+      mkdir: true,
+      link: `meetless://${projectId}`,
+      at: new Date().toISOString(),
+      error: null,
+    };
+    const next = { ...cur, reqs: [...(cur.reqs ?? []).slice(-30), r] };
+    await save(next);
+    return view(next, projectId);
+  },
   'paseo.dismiss': async ({ p, req, deps }) => {
     const projectId = reqString(req.projectId, 'projectId');
     member(deps, p.userId, projectId);
@@ -166,7 +214,9 @@ export const PASEO_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
     if (!r) return { ok: true };
     const wks = optString(req.workspaceId, 'workspaceId');
     let next: Stored;
-    if (wks && WKS.test(wks)) {
+    if (wks && WKS.test(wks) && !r.needId) {
+      next = { ...cur, reqs: (cur.reqs ?? []).filter((x) => x.id !== id) };
+    } else if (wks && WKS.test(wks)) {
       next = setBind({ ...cur, reqs: (cur.reqs ?? []).filter((x) => x.id !== id) }, r.projectId, r.needId, wks, true);
     } else {
       const error = (optString(req.error, 'error') ?? 'failed').slice(0, 300);

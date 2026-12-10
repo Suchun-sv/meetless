@@ -67,6 +67,8 @@ export function installWorkViews(opts: {
       const name = opts.shortcut(input);
       if (!name) return;
       e.preventDefault();
+      // ⌘L opens the switcher in the renderer: its search field needs the keyboard.
+      if (name === 'switcher') owner.focus();
       send(owner, { type: 'wsShortcut', name });
     });
     const nav = () => report(owner, id, wc);

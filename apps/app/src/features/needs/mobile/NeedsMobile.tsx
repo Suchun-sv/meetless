@@ -9,7 +9,10 @@ import { PaseoBadge } from '@/features/paseo/NeedPaseo';
 import { statusCommand } from '../model/edit';
 import { runCmds } from '../../confirm/model/run';
 import { useApp, useGo } from '@/state';
-import { colors, space } from '@/theme';
+import { colors, space, useLayout } from '@/theme';
+import { useHeaderActions } from '@/shell/chrome';
+import { switcher } from '@/features/switcher/model';
+import { NewNeedSheet } from '../NewNeedSheet';
 import { daysLeft, isOpen, type Id, type Need, type NeedStatus } from '@meetless/core';
 import { urgencyTone } from '@/ui/urgency';
 import { DeleteToast } from './DeleteToast';
@@ -158,6 +161,11 @@ export function NeedsMobile({ projectId }: { projectId: Id }) {
   const { t, live, me, today, fmtDay } = useApp();
   const go = useGo();
   const [refreshing, setRefreshing] = useState(false);
+  const { phone } = useLayout();
+  const [fullNew, setFullNew] = useState(false);
+  // switcher-v1 S6b: the project header's + opens the switcher's new-need form (title, workspace, agent);
+  // a long press opens the full sheet, the phone's only way to a hypothesis or a deadline.
+  useHeaderActions(phone ? [{ icon: 'plus', label: t('mph.newNeed'), testID: 'need-new', onPress: () => switcher.open({ kind: 'newNeed', projectId, title: '' }), onLongPress: () => setFullNew(true) }] : []);
   const vm = useMemo(() => mobileNeedsVM(live, me, projectId, today), [live, me, projectId, today]);
   const open = (n: Need) => go({ view: 'board', projectId, needId: n.id });
   const name = (id: Id) => live.users[id]?.displayName ?? id;
@@ -252,6 +260,7 @@ export function NeedsMobile({ projectId }: { projectId: Id }) {
       ) : null}
     </ScrollView>
     <DeleteToast projectId={projectId} />
+    <NewNeedSheet open={fullNew} projectId={projectId} onClose={() => setFullNew(false)} />
     </View>
   );
 }

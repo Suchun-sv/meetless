@@ -75,7 +75,7 @@ export function daysStyle(days: number): { color: string } {
 
 function NavButton({ a }: { a: HeaderAction }) {
   return (
-    <Pressable testID={a.testID} accessibilityRole="button" accessibilityLabel={a.label} onPress={a.onPress} hitSlop={4} style={styles.nb}>
+    <Pressable testID={a.testID} accessibilityRole="button" accessibilityLabel={a.label} onPress={a.onPress} onLongPress={a.onLongPress} hitSlop={4} style={styles.nb}>
       {a.text ? (
         <Text size="lg" weight="semibold" tight>
           {a.text}

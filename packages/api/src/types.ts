@@ -307,6 +307,14 @@ export interface ApiSpec {
   'paseo.bind': { req: { projectId: Id; needId: Id; workspaceId: string; on: boolean }; res: PaseoView };
   /** Asks the plugin to create a workspace for the need (and start an agent on it); bound once made. */
   'paseo.create': { req: { projectId: Id; needId: Id; title: string; cwd?: string; worktree?: boolean; startAgent?: boolean }; res: PaseoView };
+  /** Per project: sessions waiting on the user and running, over its linked and bound workspaces; last activity. */
+  'paseo.overview': { req: Record<string, never>; res: { byProject: Record<Id, { waiting: number; running: number; lastAt: IsoTime | null }> } };
+  /** ⌘L 切换器: the caller's groups, recent projects and creation defaults (private to them). */
+  'nav.get': { req: Record<string, never>; res: NavPrefs };
+  /** Replaces the given parts of the caller's NavPrefs. */
+  'nav.set': { req: Partial<NavPrefs>; res: NavPrefs };
+  /** A new project's own Paseo workspace (template): folder `cwd` is made if missing, then linked to the project. */
+  'paseo.createProject': { req: { projectId: Id; title: string; cwd: string; startAgent?: boolean }; res: PaseoView };
   /** Drops a failed create request from the list. */
   'paseo.dismiss': { req: { projectId: Id; requestId: string }; res: PaseoView };
   /** The Paseo plugin: what the daemon has now. Answers with the bound workspaces per project. */
@@ -348,6 +356,24 @@ export interface Workbench {
   layout: WorkLayout | null;
 }
 
+/** One personal project group (⌘L 切换器 and the sidebar): its name and projects, in order. */
+export interface NavGroup {
+  id: string;
+  name: string;
+  projectIds: Id[];
+}
+export interface NavPrefs {
+  groups: NavGroup[];
+  /** Group ids shown folded. */
+  collapsed: string[];
+  /** Most recently entered first: project id and when. */
+  recent: { projectId: Id; at: IsoTime }[];
+  /** The template last used for a new project. */
+  lastTemplate: string | null;
+  /** New need defaults per project: open a workspace, its worktree, start an agent, attach to the deadline. */
+  needDefaults: Record<Id, { workspace: boolean; worktree: boolean; agent: boolean; deadline: boolean }>;
+}
+
 /** One Paseo agent (session) as the plugin last saw it. */
 export interface PaseoAgentInfo {
   id: string;
@@ -375,6 +401,7 @@ export interface PaseoSnapshot {
 export interface PaseoRequest {
   id: string;
   projectId: Id;
+  /** Empty for a project's own workspace (paseo.createProject). */
   needId: Id;
   needCode: string;
   needTitle: string;
@@ -382,6 +409,8 @@ export interface PaseoRequest {
   cwd: string | null;
   worktree: boolean;
   startAgent: boolean;
+  /** Make the folder first (a new project's ~/projects/<name>). */
+  mkdir?: boolean;
   /** The need's meetless:// link, for the agent's first prompt. */
   link: string;
   at: IsoTime;

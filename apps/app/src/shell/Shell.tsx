@@ -18,6 +18,10 @@ import { useCurrent } from './useCurrent';
 import { injectDragCss, keepMounted, layer, MAC_INSET, matchShortcut, RAIL_W, TOP_STRIP, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
 import { MeetlessRail, TopStrip } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
+import { SwitcherHost } from '@/features/switcher/Switcher';
+import { switcher } from '@/features/switcher/model';
+
+const MAC_KEYS = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 import { useApp } from '@/state';
 
 /** Wide screens: sidebar plus content (unchanged). Phones: mobile-v1, tab bar and per-page headers, no drawer. */
@@ -47,6 +51,7 @@ export function Shell({ children }: { children: ReactNode }) {
     <>
       <ReminderSync />
       <PhoneBody>{children}</PhoneBody>
+      <SwitcherHost />
     </>
   );
 }
@@ -103,6 +108,7 @@ function Wide({ children }: { children: ReactNode }) {
   useEffect(() => {
     const run = (s: WsShortcut) => {
       const { pid: p, eff: e } = now.current;
+      if (s === 'switcher') return switcher.isOpen() ? undefined : switcher.open();
       if (!p) return;
       if (s === 'toggleFull') layer.toggleFull();
       else if (s === 'toggleSide') layer.toggleSide();
@@ -115,6 +121,12 @@ function Wide({ children }: { children: ReactNode }) {
     });
     if (Platform.OS !== 'web' || typeof window === 'undefined') return offBridge;
     const onKey = (e: KeyboardEvent) => {
+      // ⌘N: a new need (and its workspace) in the current project. Pages keep their own ⌘N.
+      if ((MAC_KEYS ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.shiftKey && !e.altKey && e.code === 'KeyN' && now.current.pid && !switcher.isOpen()) {
+        e.preventDefault();
+        switcher.open({ kind: 'newNeed', projectId: now.current.pid, title: '' });
+        return;
+      }
       const s = matchShortcut(e);
       if (s) {
         e.preventDefault();
@@ -182,6 +194,7 @@ function Wide({ children }: { children: ReactNode }) {
         </View>
       </View>
       <Notices />
+      <SwitcherHost />
     </View>
   );
 }

@@ -156,7 +156,7 @@ export function keepMounted(order: string[], used: string[], pid: string, max = 
 }
 
 /** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
-export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand' | 'cols2' | 'cols3';
+export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand' | 'cols2' | 'cols3' | 'switcher';
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 /** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
 export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
@@ -165,6 +165,7 @@ export function matchShortcut(e: { key: string; code?: string; metaKey: boolean;
   const code = e.code ?? '';
   if (e.shiftKey && !e.altKey && (code === 'KeyM' || e.key.toLowerCase() === 'm')) return 'toggleFull';
   if (!e.shiftKey && !e.altKey && (code === 'Backslash' || e.key === '\\')) return 'toggleSide';
+  if (!e.shiftKey && !e.altKey && code === 'KeyL') return 'switcher';
   if (e.altKey && !e.shiftKey && code === 'KeyZ') return 'maximize';
   if (e.altKey && !e.shiftKey && code === 'KeyF') return 'focusExpand';
   if (!e.shiftKey && !e.altKey && /^Digit[123]$/.test(code)) return `pane${code.slice(5)}` as WsShortcut;

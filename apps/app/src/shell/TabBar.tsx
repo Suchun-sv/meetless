@@ -1,4 +1,5 @@
 import { Pressable, StyleSheet, View } from 'react-native';
+import { switcher } from '@/features/switcher/model';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors, radius, space } from '@/theme';
@@ -35,6 +36,8 @@ export function TabBar() {
             accessibilityRole="tab"
             accessibilityState={{ selected: active }}
             onPress={() => (active && tab.key !== 'projects' ? undefined : router.navigate(tab.href))}
+            // 项目 held: the ⌘L switcher as a sheet (switcher-v1 S6).
+            onLongPress={tab.key === 'projects' ? () => switcher.open() : undefined}
             style={styles.tab}
           >
             <View>

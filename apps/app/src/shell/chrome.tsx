@@ -12,6 +12,8 @@ export interface HeaderAction {
   text?: string;
   label: string;
   onPress: () => void;
+  /** Phone 需求's +: a long press opens the full new-need sheet (hypotheses, deadline). */
+  onLongPress?: () => void;
   testID?: string;
 }
 

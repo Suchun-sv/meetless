@@ -37,6 +37,7 @@ function wsShortcutName(input: Electron.Input): string | null {
   const c = input.code;
   if (input.shift && !input.alt && c === 'KeyM') return 'toggleFull';
   if (!input.shift && !input.alt && c === 'Backslash') return 'toggleSide';
+  if (!input.shift && !input.alt && c === 'KeyL') return 'switcher';
   if (input.alt && !input.shift && c === 'KeyZ') return 'maximize';
   if (input.alt && !input.shift && c === 'KeyF') return 'focusExpand';
   if (!input.shift && !input.alt && /^Digit[123]$/.test(c)) return `pane${c.slice(5)}`;
@@ -308,6 +309,8 @@ function runApp(): void {
         const name = wsShortcutName(input);
         if (!name) return;
         ev.preventDefault();
+        // ⌘L opens the switcher in the renderer: its search field needs the keyboard.
+        if (name === 'switcher') wc.focus();
         wc.send(PUSH_CHANNEL, { type: 'wsShortcut', name });
       });
     });

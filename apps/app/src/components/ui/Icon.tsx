@@ -7,7 +7,9 @@ export type IconName =
   // mobile-v2 inbox: material kinds, the input's buttons, and moving an item to another project
   | 'mail' | 'chat' | 'file' | 'paperclip' | 'camera' | 'image' | 'swap'
   // workbench-v4 rail: side view, full screen, workspace
-  | 'panelLeft' | 'expand' | 'columns' | 'columns2' | 'focus';
+  | 'panelLeft' | 'expand' | 'columns' | 'columns2' | 'focus'
+  // switcher-v1
+  | 'search';
 
 export function Icon({ name, size = 22, color = 'text', strokeWidth = 1.6 }: { name: IconName; size?: number; color?: ColorName; strokeWidth?: number }) {
   const c = colors[color];
@@ -42,6 +44,12 @@ export function Icon({ name, size = 22, color = 'text', strokeWidth = 1.6 }: { n
       {name === 'sparkle' && <Path d="M11 3.5l1.7 4.8 4.8 1.7-4.8 1.7L11 16.5l-1.7-4.8L4.5 10l4.8-1.7zM18 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" {...p} />}
       {name === 'send' && <Path d="M12 19V5M6 11l6-6 6 6" {...p} />}
       {name === 'close' && <Path d="M6 6l12 12M18 6 6 18" {...p} />}
+      {name === 'search' && (
+        <>
+          <Circle cx={11} cy={11} r={6.5} {...p} />
+          <Path d="M16 16l4 4" {...p} />
+        </>
+      )}
       {name === 'plus' && <Path d="M12 5v14M5 12h14" {...p} />}
       {name === 'panelLeft' && (
         <>

@@ -5,14 +5,10 @@ import type { Id } from '@meetless/core';
 import { Button, Icon, Segmented, Sheet, Text, TextField } from '@/components/ui';
 import { useApp, useGo } from '@/state';
 import { colors, radius, space, useLayout } from '@/theme';
+import { nav } from '../switcher/model';
 import { layer, useLayer, wsOpen } from '../workbench/model';
 import { folders, lastActive, needState, pickOrder, usePaseo, wsState, wsUrl, type WsState } from './model';
 
-/**
- * 「Paseo」 in the need sheet: the workspaces bound to this need, each with its sessions (tap opens it:
- * in the workspace next to Meetless on desktop, in the browser on the phone), plus 「＋ 绑定 workspace」
- * to bind an existing one or have Paseo create one (and start an agent that reads the need first).
- */
 /** Opens a Paseo page: in the workspace next to Meetless on desktop, in the browser elsewhere. */
 export function useOpenPaseo(projectId: Id) {
   const mode = useLayer().mode;
@@ -87,41 +83,90 @@ export function PaseoBadge({ projectId, needId }: { projectId: Id; needId: Id })
   );
 }
 
+/**
+ * 「Paseo」 in the need sheet (S5c): the workspaces bound to this need, each with its sessions (tap opens
+ * it: in the workspace next to Meetless on desktop, in the browser on the phone). 「＋ 创建 workspace」
+ * creates one at once with the project's last 新建需求 defaults (worktree, agent); 「关联已有」 opens
+ * BindSheet to bind an existing one or create one with a chosen name and folder.
+ */
 export function NeedPaseo({ projectId, needId, code, title }: { projectId: Id; needId: Id; code: string; title: string }) {
-  const { t } = useApp();
-  const { data, bind, dismiss } = usePaseo(projectId);
+  const { t, errorText } = useApp();
+  const { data, bind, create, dismiss } = usePaseo(projectId);
   const [open, setOpen] = useState(true);
   const [picking, setPicking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState<string | null>(null);
   const bound = data?.binds[needId] ?? [];
   const reqs = (data?.requests ?? []).filter((r) => r.needId === needId);
   if (!data) return null;
   const count = bound.length;
-  const shown = open && (count > 0 || reqs.length > 0);
+  const any = count > 0 || reqs.length > 0;
+  const shown = open && any;
+  const offline = !data.at;
+  const quick = async () => {
+    const d = nav.get().needDefaults[projectId] ?? { worktree: true, agent: true };
+    setBusy(true);
+    setErr(null);
+    const e = await create({ needId, title: '', worktree: d.worktree, startAgent: d.agent });
+    setBusy(false);
+    if (e) setErr(errorText(e));
+    else setOpen(true);
+  };
+  const status = count ? t('wb.px.n', { n: count }) : reqs.some((r) => !r.error) ? t('wb.px.pending') : t('wb.px.unlinked');
   return (
     <View testID="need-paseo">
-      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={() => (count || reqs.length ? setOpen((x) => !x) : setPicking(true))} style={[st.head, !shown && st.line]}>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded: open }} onPress={any ? () => setOpen((x) => !x) : undefined} style={[st.head, !shown && st.line]}>
         <Text size="md" color="textSecondary" style={st.label}>
           Paseo
         </Text>
-        <Text size="md" color={count ? 'text' : 'textTertiary'} style={{ flex: 1 }}>
-          {count ? t('wb.px.n', { n: count }) : t('wb.px.none')}
+        <Text size="md" color={count ? 'text' : 'textTertiary'} numberOfLines={1} style={{ flex: 1, minWidth: 0 }}>
+          {status}
         </Text>
-        <View style={{ transform: [{ rotate: shown ? '90deg' : '0deg' }] }}>
-          <Icon name="chevron" size={16} color="textTertiary" />
-        </View>
+        {any ? (
+          <View style={{ transform: [{ rotate: shown ? '90deg' : '0deg' }] }}>
+            <Icon name="chevron" size={16} color="textTertiary" />
+          </View>
+        ) : (
+          <>
+            <Button testID="need-paseo-quick" size="sm" label={`＋ ${t('wb.px.quick')}`} busy={busy} disabled={offline} onPress={() => void quick()} />
+            <Pressable testID="need-paseo-bind" accessibilityRole="button" hitSlop={6} onPress={() => setPicking(true)} style={st.link}>
+              <Icon name="more" size={14} color="textTertiary" />
+              <Text size="sm" color="textTertiary" tight>
+                {t('wb.px.linkShort')}
+              </Text>
+            </Pressable>
+          </>
+        )}
       </Pressable>
+      {err && !shown ? (
+        <Text size="sm" color="danger" style={st.err}>
+          {err}
+        </Text>
+      ) : null}
       {shown ? (
         <View style={st.box}>
           {bound.map((id, i) => (
             <WsBlock key={id} data={data} id={id} projectId={projectId} sep={i > 0} onUnbind={() => void bind(needId, id, false)} />
           ))}
           <Requests reqs={reqs} sep={count > 0} onDismiss={(id) => void dismiss(id)} />
-          <Pressable testID="need-paseo-bind" accessibilityRole="button" onPress={() => setPicking(true)} style={[st.row, st.sep]}>
-            <Icon name="plus" size={16} color="info" />
-            <Text size="base" color="info">
-              {t('wb.px.bind')}
+          {err ? (
+            <Text size="sm" color="danger" style={[st.row, st.sep]}>
+              {err}
             </Text>
-          </Pressable>
+          ) : null}
+          <View style={[st.row, st.sep, st.actions]}>
+            <Pressable testID="need-paseo-quick" accessibilityRole="button" disabled={busy || offline} onPress={() => void quick()} style={[st.act, (busy || offline) && st.off]}>
+              {busy ? <ActivityIndicator size="small" color={colors.textTertiary} /> : <Icon name="plus" size={16} color="info" />}
+              <Text size="base" color="info">
+                {t('wb.px.quick')}
+              </Text>
+            </Pressable>
+            <Pressable testID="need-paseo-bind" accessibilityRole="button" onPress={() => setPicking(true)} style={st.act}>
+              <Text size="base" color="info">
+                {t('wb.px.linkHave')}
+              </Text>
+            </Pressable>
+          </View>
         </View>
       ) : null}
       {picking ? <BindSheet projectId={projectId} needId={needId} code={code} title={title} onClose={() => setPicking(false)} /> : null}
@@ -416,6 +461,11 @@ const st = StyleSheet.create({
   knob: { width: 16, height: 16, borderRadius: 8, backgroundColor: colors.bg },
   knobOn: { transform: [{ translateX: 14 }] },
   badge: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  link: { flexDirection: 'row', alignItems: 'center', gap: 2, paddingVertical: 4 },
+  err: { paddingBottom: space[2] },
+  actions: { gap: space[4], flexWrap: 'wrap' },
+  act: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  off: { opacity: 0.5 },
   page: { padding: space[4], gap: space[4], paddingBottom: space[8] },
   pageWide: { maxWidth: 760, width: '100%', alignSelf: 'center', paddingTop: space[6] },
   needHead: { flexDirection: 'row', alignItems: 'center', gap: space[2] },
