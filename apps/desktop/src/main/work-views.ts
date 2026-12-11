@@ -1,5 +1,7 @@
 import { tabHold } from './tab-hold';
-import { BrowserWindow, ipcMain, shell, WebContentsView, type Input, type WebContents } from 'electron';
+import { app, BrowserWindow, ipcMain, session, shell, WebContentsView, type Input, type WebContents } from 'electron';
+import { existsSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { PUSH_CHANNEL } from '../shared/ipc';
 
 /*
@@ -33,12 +35,47 @@ const hostOf = (u: string) => {
   }
 };
 
+/**
+ * A page's service worker can keep serving an old app after its server was upgraded (Paseo 0.16 →
+ * 0.21 left its pages spinning on a stale client). Service workers and their caches are cleared once
+ * per CLEAN_ID (logins and local storage stay), and the reload button always clears them first.
+ */
+const CLEAN_ID = '2026-12-11-sw';
+async function clearWorkCaches(origin?: string) {
+  const ses = session.fromPartition(WORK_PARTITION);
+  await ses.clearStorageData({ ...(origin ? { origin } : {}), storages: ['serviceworkers', 'cachestorage'] }).catch(() => undefined);
+  await ses.clearCache().catch(() => undefined);
+}
+async function freshReload(wc: WebContents) {
+  let origin: string | undefined;
+  try {
+    origin = new URL(wc.getURL()).origin;
+  } catch {
+    origin = undefined;
+  }
+  await clearWorkCaches(origin);
+  if (!wc.isDestroyed()) wc.reloadIgnoringCache();
+}
+async function cleanOnce(log: (m: string, extra?: unknown) => void) {
+  const mark = join(app.getPath('userData'), `work-clean-${CLEAN_ID}`);
+  if (existsSync(mark)) return;
+  await clearWorkCaches();
+  try {
+    writeFileSync(mark, new Date().toISOString());
+  } catch {
+    /* next start tries again */
+  }
+  log('work caches cleared', { id: CLEAN_ID });
+}
+
 export function installWorkViews(opts: {
   allowed: (wc: WebContents) => boolean;
   isWebUrl: (u: string) => boolean;
   shortcut: (input: Input) => string | null;
   log: (m: string, extra?: unknown) => void;
 }): void {
+  // Before any page loads: drop service workers left by old versions of the pages' apps.
+  const cleaned = cleanOnce(opts.log);
   const byWin = new Map<number, Map<string, Entry>>();
   const covered = new Set<number>();
 
@@ -88,7 +125,7 @@ export function installWorkViews(opts: {
     view.setVisible(false);
     win.contentView.addChildView(view);
     opts.log('work view', { id: id.slice(0, 40), host: hostOf(url) });
-    void wc.loadURL(url).catch(() => undefined);
+    void cleaned.then(() => (wc.isDestroyed() ? undefined : wc.loadURL(url))).catch(() => undefined);
     return { view, url, rect: null, visible: false };
   };
 
@@ -158,7 +195,7 @@ export function installWorkViews(opts: {
     const wc = en.view.webContents;
     if (action === 'back' && wc.navigationHistory.canGoBack()) wc.navigationHistory.goBack();
     else if (action === 'forward' && wc.navigationHistory.canGoForward()) wc.navigationHistory.goForward();
-    else if (action === 'reload') wc.reload();
+    else if (action === 'reload') void freshReload(wc);
     else if (action === 'load' && typeof arg === 'string' && opts.isWebUrl(arg)) void wc.loadURL(arg).catch(() => undefined);
     else if (action === 'focus') wc.focus();
   });
