@@ -108,6 +108,7 @@ function Wide({ children }: { children: ReactNode }) {
     const run = (s: WsShortcut) => {
       const { pid: p, eff: e } = now.current;
       if (s === 'switcher') return switcher.isOpen() ? undefined : switcher.open();
+      if (s === 'cycle' || s === 'cycleBack') return switcher.isOpen() ? switcher.step(s === 'cycle' ? 1 : -1) : switcher.open({ kind: 'cycle' });
       if (!p) return;
       if (s === 'toggleFull') layer.toggleFull();
       else if (s === 'toggleSide') layer.toggleSide();

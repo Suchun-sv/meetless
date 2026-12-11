@@ -1647,5 +1647,11 @@
   "wb.px.unlinked": "未关联",
   "wb.px.pending": "正在创建 workspace…",
   "sw.wsOpen": "工作区已打开",
-  "sw.closeWs": "关闭工作区"
+  "sw.closeWs": "关闭工作区",
+  "sw.cycleTitle": "切换项目",
+  "sw.cycleEmpty": "暂无最近项目",
+  "sw.k.next": "下一个",
+  "sw.k.prev": "上一个",
+  "sw.releaseOpt": "松开 ⌥",
+  "sw.releaseCtrl": "松开 Ctrl"
 }

@@ -125,7 +125,7 @@ export function useOverview() {
 
 // --- open / closed -------------------------------------------------------------------------------
 
-export type SwitcherMode = { kind: 'search' } | { kind: 'needs'; projectId: Id } | { kind: 'newProject'; name: string } | { kind: 'newNeed'; projectId: Id; title: string };
+export type SwitcherMode = { kind: 'cycle' } | { kind: 'search' } | { kind: 'needs'; projectId: Id } | { kind: 'newProject'; name: string } | { kind: 'newNeed'; projectId: Id; title: string };
 let open: SwitcherMode | null = null;
 const openSubs = new Set<() => void>();
 export const switcher = {
@@ -138,7 +138,16 @@ export const switcher = {
     openSubs.forEach((f) => f());
   },
   isOpen: () => open !== null,
+  /** ⌥Tab again while open (a key that reached a page, forwarded): move the selection. */
+  step(d: 1 | -1) {
+    stepSubs.forEach((f) => f(d));
+  },
 };
+const stepSubs = new Set<(d: 1 | -1) => void>();
+export function onStep(f: (d: 1 | -1) => void) {
+  stepSubs.add(f);
+  return () => void stepSubs.delete(f);
+}
 export function useSwitcher(): SwitcherMode | null {
   return useSyncExternalStore(
     (f) => (openSubs.add(f), () => void openSubs.delete(f)),

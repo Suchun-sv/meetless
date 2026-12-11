@@ -11,7 +11,7 @@ import { runCmds } from '@/features/confirm/model/run';
 import { newNeedCommand } from '@/features/needs/model/edit';
 import { needState, usePaseo, wsUrl } from '@/features/paseo/model';
 import { layer, openWs, useOpenWs, wsOpen } from '@/features/workbench/model';
-import { dueOf, isIdle, match, nav, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
+import { dueOf, isIdle, match, nav, onStep, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
 
 /*
  * ⌘L 切换器 (switcher-v1, S1–S5): one panel to jump to a project or need, drill from a project into
@@ -36,6 +36,7 @@ const TEMPLATES: Template[] = [
   { id: 'misc', group: null, paseo: false, agent: false, due: false },
 ];
 const DONE = new Set(['met', 'dropped', 'refuted', 'held']);
+const MAC_KEYS = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 
 /** Mounts once in the shell: records project visits and shows the panel when open. */
 export function SwitcherHost() {
@@ -86,6 +87,10 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
 
   // ---- rows -------------------------------------------------------------------------------------
   const { rows, cols } = useMemo((): { rows: Row[]; cols: Row[][] | null } => {
+    if (mode.kind === 'cycle') {
+      const ids = prefs.recent.map((r) => r.projectId).filter((id) => id !== current && byId.has(id)).slice(0, 9);
+      return { rows: ids.map((id, i): Row => ({ k: 'project', id, num: i + 1, group: groupOf.get(id) })), cols: null };
+    }
     if (mode.kind === 'newProject') return { rows: TEMPLATES.map((tp, i) => ({ k: 'template', t: tp, num: i + 1 })), cols: null };
     if (mode.kind === 'newNeed') return { rows: [], cols: null };
     if (mode.kind === 'needs') {
@@ -307,6 +312,13 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       const stop = () => (e.preventDefault(), e.stopPropagation());
       const len = s.rows.length;
       if (k === 'Escape') return stop(), switcher.close();
+      if (s.mode.kind === 'cycle') {
+        stop();
+        if (k === 'Tab' || k === 'ArrowDown') return setSel((x) => (len ? (x + (e.shiftKey && k === 'Tab' ? len - 1 : 1)) % len : 0));
+        if (k === 'ArrowUp') return setSel((x) => (len ? (x - 1 + len) % len : 0));
+        if (k === 'Enter') return F.current.activate(s.rows[s.sel]);
+        return;
+      }
       // The Tab held to open the panel keeps repeating: not a drill.
       if (k === 'Tab' && e.repeat) return stop();
       if (prim && e.code === 'KeyL') {
@@ -375,15 +387,30 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       }
     };
     const onUp = (e: KeyboardEvent) => {
+      // Alt+Tab: letting go of the modifier switches to the selected project.
+      if (st.current.mode.kind === 'cycle' && (mac ? e.key === 'Alt' : e.key === 'Control')) {
+        F.current.activate(st.current.rows[st.current.sel]);
+        return;
+      }
       if ((e.key === 'Meta' || e.key === 'Control') && st.current.cycling) {
         st.current.cycling = false;
         F.current.activate(st.current.rows[st.current.sel]);
       }
     };
+    const offStep = onStep((d) => setSel((x) => {
+      const len = st.current.rows.length;
+      return len ? (x + (d === 1 ? 1 : len - 1)) % len : 0;
+    }));
+    const onMove = (e: MouseEvent) => {
+      if (st.current.mode.kind === 'cycle' && !(mac ? e.altKey : e.ctrlKey)) F.current.activate(st.current.rows[st.current.sel]);
+    };
+    window.addEventListener('mousemove', onMove, true);
     window.addEventListener('keydown', onKey, true);
     window.addEventListener('keyup', onUp, true);
     return () => {
       window.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('mousemove', onMove, true);
+      offStep();
       window.removeEventListener('keyup', onUp, true);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -402,7 +429,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   const ph =
     mode.kind === 'needs' ? t('sw.searchNeeds') : mode.kind === 'newProject' ? t('sw.pickTemplate') : mode.kind === 'newNeed' ? t('sw.needTitle') : phone ? t('sw.phPhone') : t('sw.ph');
   const rowEl = (r: Row, i: number) => (
-    <RowView key={key(r, i)} r={r} on={i === sel} onPress={() => (setSel(i), activate(r))} onHover={() => setSel(i)} phone={phone} q={q} current={current} />
+    <RowView key={key(r, i)} r={r} on={i === sel} onPress={() => (setSel(i), activate(r))} onHover={() => setSel(i)} phone={phone} q={q} current={current} cycle={mode.kind === 'cycle'} />
   );
   const body =
     mode.kind === 'newNeed' && opts ? (
@@ -512,6 +539,36 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       ) : null}
     </View>
   );
+  if (mode.kind === 'cycle') {
+    return (
+      <Modal visible transparent animationType="none" onRequestClose={() => switcher.close()}>
+        <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, s.cycleWrap]}>
+          <View style={[s.panel, s.cyclePanel]} testID="switcher-cycle">
+            <Text size="xs" color="textTertiary" style={s.secH}>
+              {t('sw.cycleTitle')}
+            </Text>
+            {rows.length ? rows.map(rowEl) : (
+              <Text size="sm" color="textTertiary" style={{ padding: 16 }}>
+                {t('sw.cycleEmpty')}
+              </Text>
+            )}
+            <View style={s.foot}>
+              {[[MAC_KEYS ? '⌥Tab' : 'Ctrl+Tab', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseCtrl'), t('sw.k.open')], ['esc', t('common.cancel')]].map(([kk, label]) => (
+                <View key={kk} style={s.footItem}>
+                  <Text size="xs" color="textTertiary" style={s.kbd} tight>
+                    {kk}
+                  </Text>
+                  <Text size="xs" color="textTertiary" tight>
+                    {label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </View>
+        </View>
+      </Modal>
+    );
+  }
   return (
     <Modal visible transparent animationType={phone ? 'slide' : 'fade'} onRequestClose={() => switcher.close()}>
       <Pressable style={[StyleSheet.absoluteFill, s.scrim]} onPress={() => switcher.close()} accessibilityLabel={t('close')} />
@@ -592,7 +649,7 @@ function closeWs(id: Id, current: Id | null) {
   openWs.close(id);
 }
 
-function RowView({ r, on, onPress, onHover, phone, q, current }: { r: Row; on: boolean; onPress: () => void; onHover: () => void; phone: boolean; q: string; current: Id | null }) {
+function RowView({ r, on, onPress, onHover, phone, q, current, cycle }: { r: Row; on: boolean; onPress: () => void; onHover: () => void; phone: boolean; q: string; current: Id | null; cycle?: boolean }) {
   const { t, live, today } = useApp();
   const ov = useOverview();
   const open = useOpenWs();
@@ -667,7 +724,7 @@ function RowView({ r, on, onPress, onHover, phone, q, current }: { r: Row; on: b
         {o?.waiting ? <Dot c={colors.warning} n={o.waiting} /> : null}
         {o?.running ? <Dot c={colors.success} n={o.running} /> : null}
         <DueText due={due} />
-        {on && big && !phone ? (
+        {on && big && !phone && !cycle ? (
           <Text size="xs" color="textTertiary" style={s.kbd} tight>
             Tab
           </Text>
@@ -886,7 +943,7 @@ const s = StyleSheet.create({
   kbd: { borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, backgroundColor: colors.surface, borderRadius: 4, paddingHorizontal: 5, paddingVertical: 1, fontSize: 11 },
   secH: { paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 },
   secRow: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 16, paddingTop: 10, paddingBottom: 4 },
-  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36, paddingHorizontal: 10, marginHorizontal: 8, borderRadius: 8 },
+  row: { flexDirection: 'row', alignItems: 'center', gap: 10, minHeight: 36, paddingHorizontal: 10, marginHorizontal: 8, borderRadius: 8, outlineStyle: 'none' } as object,
   rowPhone: { minHeight: 48, marginHorizontal: 4 },
   rowSmall: { minHeight: 28, gap: 8, marginHorizontal: 0 },
   rowGroup: { minHeight: 28, gap: 6, marginHorizontal: 0 },
@@ -913,5 +970,7 @@ const s = StyleSheet.create({
   knob: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.bg },
   knobOn: { transform: [{ translateX: 12 }] },
   openTag: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 5, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  cycleWrap: { alignItems: 'center', justifyContent: 'center' },
+  cyclePanel: { width: 520, maxWidth: '92%', borderRadius: 14, paddingTop: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   phoneBtn: { margin: 12, height: 46, borderRadius: 12, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
 });

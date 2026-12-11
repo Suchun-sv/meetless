@@ -34,6 +34,8 @@ const INACTIVE = process.env.MEETLESS_LAUNCH_INACTIVE === '1';
 /** 工作台 shortcuts from a page (features/workbench/model.ts matchShortcut, on the main side). */
 function wsShortcutName(input: Electron.Input): string | null {
   const mac = process.platform === 'darwin';
+  // Alt+Tab-like project cycling: ⌥Tab on macOS, Ctrl+Tab elsewhere.
+  if (input.code === 'Tab' && (mac ? input.alt && !input.meta && !input.control : input.control && !input.alt && !input.meta)) return input.shift ? 'cycleBack' : 'cycle';
   if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return null;
   const c = input.code;
   if (input.shift && !input.alt && c === 'KeyM') return 'toggleFull';
@@ -312,7 +314,7 @@ function runApp(): void {
         if (!name) return;
         ev.preventDefault();
         // ⌘L opens the switcher in the renderer: its search field needs the keyboard.
-        if (name === 'switcher') wc.focus();
+        if (name === 'switcher' || name.startsWith('cycle')) wc.focus();
         wc.send(PUSH_CHANNEL, { type: 'wsShortcut', name });
       });
     });

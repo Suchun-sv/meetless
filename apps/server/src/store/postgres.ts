@@ -20,6 +20,12 @@ import type {
   TokenRow,
 } from './types';
 
+/** JSON for a jsonb column: Postgres refuses the NUL character (\u0000) in jsonb text, which text from
+ * PDFs and OCR sometimes holds; it is dropped (a refused write once took the whole server down). */
+function jsonb(v: unknown): string {
+  return JSON.stringify(v, (_k, x) => (typeof x === 'string' && x.includes('\u0000') ? x.replace(/\u0000/g, '') : x));
+}
+
 /**
  * Schema migrations, applied in order inside a transaction guarded by an
  * advisory lock so concurrent service starts do not race.
@@ -291,7 +297,7 @@ export class PgEventStore implements EventStore {
       await c.query(
         `insert into ${t}.ml_events (stream_id, seq, id, type, actor_id, project_id, private_to, recorded_at, envelope)
          values ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-        [streamId, seq, e.id, e.type, e.actorId, stored.projectId, stored.privateTo, e.recordedAt, JSON.stringify(e)],
+        [streamId, seq, e.id, e.type, e.actorId, stored.projectId, stored.privateTo, e.recordedAt, jsonb(e)],
       );
       await c.query(`update ${t}.ml_streams set last_seq = $2, last_recorded_at = $3 where id = $1`, [streamId, seq, e.recordedAt]);
       await c.query('commit');
@@ -619,7 +625,7 @@ export class PgAccountStore implements AccountStore {
     await this.pool.query(
       `insert into ${this.t}.ml_inbox (id, user_id, created_at, updated_at, doc) values ($1, $2, $3, $4, $5)
        on conflict (id) do update set updated_at = excluded.updated_at, doc = excluded.doc`,
-      [r.id, r.userId, r.createdAt, r.updatedAt, JSON.stringify(r.doc)],
+      [r.id, r.userId, r.createdAt, r.updatedAt, jsonb(r.doc)],
     );
   }
 
@@ -648,7 +654,7 @@ export class PgAccountStore implements AccountStore {
     await this.pool.query(
       `insert into ${this.t}.ml_references (id, project_id, created_at, updated_at, doc) values ($1, $2, $3, $4, $5)
        on conflict (id) do update set updated_at = excluded.updated_at, doc = excluded.doc`,
-      [r.id, r.projectId, r.createdAt, r.updatedAt, JSON.stringify(r.doc)],
+      [r.id, r.projectId, r.createdAt, r.updatedAt, jsonb(r.doc)],
     );
   }
 
@@ -663,7 +669,7 @@ export class PgAccountStore implements AccountStore {
   async putContextVersion(r: ContextVersionRow): Promise<void> {
     await this.pool.query(
       `insert into ${this.t}.ml_context_versions (id, ref_id, project_id, seq, at, user_id, agent, part, action, after, diff, meta) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,
-      [r.id, r.refId, r.projectId, r.seq, r.at, r.userId, r.agent, r.part, r.action, r.after, r.diff, r.meta === undefined ? null : JSON.stringify(r.meta)],
+      [r.id, r.refId, r.projectId, r.seq, r.at, r.userId, r.agent, r.part, r.action, r.after, r.diff, r.meta === undefined ? null : jsonb(r.meta)],
     );
   }
 
@@ -692,7 +698,7 @@ export class PgAccountStore implements AccountStore {
   async putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void> {
     await this.pool.query(
       `insert into ${this.t}.ml_user_settings (user_id, doc) values ($1, $2) on conflict (user_id) do update set doc = excluded.doc`,
-      [userId, JSON.stringify(doc)],
+      [userId, jsonb(doc)],
     );
   }
 

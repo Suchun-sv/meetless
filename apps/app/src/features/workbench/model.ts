@@ -156,10 +156,12 @@ export function keepMounted(order: string[], used: string[], pid: string, max = 
 }
 
 /** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
-export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand' | 'cols2' | 'cols3' | 'switcher';
+export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand' | 'cols2' | 'cols3' | 'switcher' | 'cycle' | 'cycleBack';
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 /** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
 export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
+  // Alt+Tab-like project cycling: ⌥Tab on macOS (⌘Tab is the system's), Ctrl+Tab elsewhere.
+  if ((e.code === 'Tab' || e.key === 'Tab') && (MAC ? e.altKey && !e.metaKey && !e.ctrlKey : e.ctrlKey && !e.altKey && !e.metaKey)) return e.shiftKey ? 'cycleBack' : 'cycle';
   const primary = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!primary) return null;
   const code = e.code ?? '';

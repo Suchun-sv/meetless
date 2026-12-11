@@ -433,7 +433,8 @@ export class InboxManager {
       m.status = 'failed';
       m.stage = 'done';
       m.error = { code: f.code, message: f.message };
-      await this.save(userId, doc, row.createdAt);
+      // Never let a failed save end the process (this runs detached from any request).
+      await this.save(userId, doc, row.createdAt).catch((err: Error) => this.deps.cfg.print(`inbox ${id}: save failed: ${err.message}`));
     }
   }
 

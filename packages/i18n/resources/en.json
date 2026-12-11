@@ -1647,5 +1647,11 @@
   "wb.px.unlinked": "Not linked",
   "wb.px.pending": "Creating workspace…",
   "sw.wsOpen": "Workspace open",
-  "sw.closeWs": "Close workspace"
+  "sw.closeWs": "Close workspace",
+  "sw.cycleTitle": "Switch project",
+  "sw.cycleEmpty": "No recent projects",
+  "sw.k.next": "Next",
+  "sw.k.prev": "Previous",
+  "sw.releaseOpt": "Release ⌥",
+  "sw.releaseCtrl": "Release Ctrl"
 }
