@@ -51,8 +51,9 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints }: { ids: Id[]; se
   const panelW = Math.min(width - 48, ids.length * (cardW + 4) + 20);
   // Keep the selected card in view.
   useEffect(() => {
-    scroll.current?.scrollTo({ x: Math.max(0, sel * (cardW + 4) - (panelW - cardW) / 2), animated: true });
-  }, [sel, cardW, panelW]);
+    if (ids.length * (cardW + 4) + 20 <= panelW) return;
+    scroll.current?.scrollTo({ x: Math.max(0, sel * (cardW + 4) - (panelW - cardW) / 2), animated: false });
+  }, [sel, cardW, panelW, ids.length]);
   // Initials shared by two shown projects: the later one takes its first two letters.
   const marks = new Map<Id, string>();
   const used = new Set<string>();
@@ -100,14 +101,12 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints }: { ids: Id[]; se
                     <View style={st.run} />
                   ) : null}
                 </View>
-                <Text size={compact ? 'xs' : 'sm'} color={on ? 'text' : 'textSecondary'} weight={on ? 'medium' : 'regular'} numberOfLines={compact ? 1 : 2} style={st.name} tight>
+                <Text size={compact ? 'xs' : 'sm'} color={on ? 'text' : 'textSecondary'} numberOfLines={compact ? 1 : 2} style={[st.name, { height: compact ? 18 : 36 }]} tight>
                   {p.name}
                 </Text>
-                {due && due.tone !== 'muted' ? (
-                  <Text size="xs" color={due.tone === 'danger' ? 'danger' : 'warning'} style={{ fontSize: 11, marginTop: -6 }} tight>
-                    {due.text}
-                  </Text>
-                ) : null}
+                <Text size="xs" color={due?.tone === 'danger' ? 'danger' : 'warning'} style={st.due} tight>
+                  {due && due.tone !== 'muted' ? due.text : ' '}
+                </Text>
               </Pressable>
             );
           })}
@@ -171,16 +170,17 @@ const st = StyleSheet.create({
   noRing: { outlineStyle: 'none' } as object,
   panel: { backgroundColor: colors.bg, borderRadius: 16, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 28, shadowOffset: { width: 0, height: 10 } },
   row: { flexDirection: 'row', gap: 4, padding: 12 },
-  card: { alignItems: 'center', gap: 10, paddingTop: 16, paddingBottom: 12, paddingHorizontal: 8, borderRadius: 12, outlineStyle: 'none' } as object,
+  card: { alignItems: 'center', gap: 10, paddingTop: 16, paddingBottom: 12, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1.5, borderColor: 'transparent', outlineStyle: 'none' } as object,
   cardCmp: { paddingTop: 14, paddingBottom: 10, paddingHorizontal: 6, gap: 8 },
-  cardOn: { backgroundColor: colors.selected, borderWidth: 1.5, borderColor: colors.borderStrong },
+  cardOn: { backgroundColor: colors.selected, borderColor: colors.borderStrong },
   num: { position: 'absolute', left: 8, top: 6, fontSize: 10 },
   tile: { width: 56, height: 56, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   tileCmp: { width: 48, height: 48, borderRadius: 12 },
   badge: { position: 'absolute', top: -6, right: -8, minWidth: 20, height: 20, paddingHorizontal: 6, borderRadius: 10, backgroundColor: WAIT, alignItems: 'center', justifyContent: 'center', borderWidth: 2, borderColor: colors.bg },
   badgeText: { color: '#3B2A00', fontSize: 11, lineHeight: 14 },
   run: { position: 'absolute', top: -3, right: -3, width: 12, height: 12, borderRadius: 6, backgroundColor: colors.success, borderWidth: 2, borderColor: colors.bg },
-  name: { width: '100%', textAlign: 'center', lineHeight: 18 },
+  name: { width: '100%', textAlign: 'center', lineHeight: 18, overflow: 'hidden' },
+  due: { fontSize: 11, lineHeight: 14, height: 14, marginTop: -6 },
   info: { height: 48, flexDirection: 'row', alignItems: 'center', gap: 14, paddingHorizontal: 16, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   sep: { width: 1, height: 12, backgroundColor: colors.borderStrong },
   hint: { flexDirection: 'row', alignItems: 'center', gap: 5 },
