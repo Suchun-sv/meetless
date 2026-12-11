@@ -11,6 +11,7 @@ import { runCmds } from '@/features/confirm/model/run';
 import { newNeedCommand } from '@/features/needs/model/edit';
 import { needState, usePaseo, wsUrl } from '@/features/paseo/model';
 import { layer, openWs, useOpenWs, wsOpen } from '@/features/workbench/model';
+import { CycleStrip } from './CycleStrip';
 import { dueOf, isIdle, match, nav, newProjectPrefs, onStep, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
 
 /*
@@ -319,6 +320,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       if (k === 'Escape') return stop(), switcher.close();
       if (s.mode.kind === 'cycle') {
         stop();
+        if (k === 'ArrowRight') return setSel((x) => (len ? (x + 1) % len : 0));
+        if (k === 'ArrowLeft') return setSel((x) => (len ? (x - 1 + len) % len : 0));
         if (k === 'Tab' || k === 'ArrowDown') return setSel((x) => (len ? (x + (e.shiftKey && k === 'Tab' ? len - 1 : 1)) % len : 0));
         if (k === 'ArrowUp') return setSel((x) => (len ? (x - 1 + len) % len : 0));
         if (k === 'Enter') return F.current.activate(s.rows[s.sel]);
@@ -546,31 +549,17 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
     </View>
   );
   if (mode.kind === 'cycle') {
+    const ids = rows.filter((r): r is Extract<Row, { k: 'project' }> => r.k === 'project').map((r) => r.id);
     return (
       <Modal visible transparent animationType="none" onRequestClose={() => switcher.close()}>
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, s.cycleWrap]}>
-          <View style={[s.panel, s.cyclePanel]} testID="switcher-cycle">
-            <Text size="xs" color="textTertiary" style={s.secH}>
-              {t('sw.cycleTitle')}
-            </Text>
-            {rows.length ? rows.map(rowEl) : (
-              <Text size="sm" color="textTertiary" style={{ padding: 16 }}>
-                {t('sw.cycleEmpty')}
-              </Text>
-            )}
-            <View style={s.foot}>
-              {[[MAC_KEYS ? '⌥Tab' : 'Ctrl+Tab', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseCtrl'), t('sw.k.open')], ['esc', t('common.cancel')]].map(([kk, label]) => (
-                <View key={kk} style={s.footItem}>
-                  <Text size="xs" color="textTertiary" style={s.kbd} tight>
-                    {kk}
-                  </Text>
-                  <Text size="xs" color="textTertiary" tight>
-                    {label}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </View>
+          <CycleStrip
+            ids={ids}
+            sel={Math.min(sel, Math.max(0, ids.length - 1))}
+            onPick={(i) => activate(rows[i])}
+            groupOf={groupOf}
+            hints={[[MAC_KEYS ? '⌥Tab' : 'Ctrl+Tab', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseCtrl'), t('sw.k.open')], ['esc', t('common.cancel')]]}
+          />
         </View>
       </Modal>
     );

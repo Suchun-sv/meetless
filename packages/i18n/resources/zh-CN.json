@@ -1662,5 +1662,7 @@
   "set.np.rootSub": "agent-dev 上的路径",
   "set.np.agent": "启动 agent 并读取项目简报",
   "set.np.save": "保存",
-  "set.np.saved": "已保存"
+  "set.np.saved": "已保存",
+  "sw.running": "{n} 运行中",
+  "sw.dueOn": "截止 {d}"
 }

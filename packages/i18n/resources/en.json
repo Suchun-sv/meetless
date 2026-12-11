@@ -1662,5 +1662,7 @@
   "set.np.rootSub": "A path on agent-dev",
   "set.np.agent": "Start an agent to read the project brief",
   "set.np.save": "Save",
-  "set.np.saved": "Saved"
+  "set.np.saved": "Saved",
+  "sw.running": "{n} running",
+  "sw.dueOn": "Due {d}"
 }
