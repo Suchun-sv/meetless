@@ -211,6 +211,12 @@ export function match(q: string, text: string): Hit | null {
   return null;
 }
 
+/** 设置 › 新建项目, with its defaults: a Paseo project in ~/projects, an agent reading the brief. */
+export const NEW_PROJECT_DEFAULT = { paseo: true, root: '~/projects', agent: true };
+export function newProjectPrefs(p: NavPrefs | null) {
+  return { ...NEW_PROJECT_DEFAULT, ...(p?.newProject ?? {}) };
+}
+
 /** A filesystem-friendly folder name: spaces to '-', no slashes; Chinese kept. */
 export const slug = (name: string) => name.trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '-').slice(0, 60) || 'project';
 

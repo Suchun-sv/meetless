@@ -11,7 +11,7 @@ import { runCmds } from '@/features/confirm/model/run';
 import { newNeedCommand } from '@/features/needs/model/edit';
 import { needState, usePaseo, wsUrl } from '@/features/paseo/model';
 import { layer, openWs, useOpenWs, wsOpen } from '@/features/workbench/model';
-import { dueOf, isIdle, match, nav, onStep, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
+import { dueOf, isIdle, match, nav, newProjectPrefs, onStep, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
 
 /*
  * ⌘L 切换器 (switcher-v1, S1–S5): one panel to jump to a project or need, drill from a project into
@@ -225,7 +225,12 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode.kind]);
   const curTpl = mode.kind === 'newProject' ? TEMPLATES[Math.min(sel, 3)]! : TEMPLATES[tpl]!;
-  const agent = agentOn ?? curTpl.agent;
+  // Every template creates a Paseo project unless 设置 › 新建项目 says no; each switch can be flipped here.
+  const npd = newProjectPrefs(prefs);
+  const [paseoOn, setPaseoOn] = useState<boolean | null>(null);
+  const paseo = paseoOn ?? npd.paseo;
+  const agent = paseo && (agentOn ?? npd.agent);
+  const dir = `${npd.root}/${mode.kind === 'newProject' ? slug(mode.name) : ''}`;
   const createProject = async (tp: Template) => {
     if (mode.kind !== 'newProject' || busy) return;
     const name = mode.name.trim();
@@ -238,8 +243,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       if (!(await runCmds(cmds as never, submit))) return;
       if (tp.group) nav.place(projectId, tp.group);
       nav.set({ lastTemplate: tp.id });
-      if (tp.paseo) {
-        const r = await call('paseo.createProject', { projectId, title: name, cwd: `~/projects/${slug(name)}`, startAgent: agent });
+      if (paseo) {
+        const r = await call('paseo.createProject', { projectId, title: name, cwd: `${npd.root}/${slug(name)}`, startAgent: agent });
         if (!r.ok) notify('error', errorText(r.code));
       }
       setTpl(TEMPLATES.indexOf(tp));
@@ -339,7 +344,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       if (s.mode.kind === 'newProject') {
         const inDue = TEMPLATES[s.sel]?.due && document.activeElement?.getAttribute('data-sw') === 'due';
         if (!inDue && /^[1-4]$/.test(k) && !prim) return stop(), setSel(Number(k) - 1);
-        if (!inDue && (k === 'a' || k === 'A') && !prim) return stop(), setAgentOn((x) => !(x ?? TEMPLATES[s.sel]!.agent));
+        if (!inDue && (k === 'a' || k === 'A') && !prim) return stop(), setAgentOn((x) => !(x ?? newProjectPrefs(nav.get()).agent));
+        if (!inDue && (k === 'p' || k === 'P') && !prim) return stop(), setPaseoOn((x) => !(x ?? newProjectPrefs(nav.get()).paseo));
         if (k === 'ArrowDown') return stop(), setSel((x) => Math.min(x + 1, 3));
         if (k === 'ArrowUp') return stop(), setSel((x) => Math.max(x - 1, 0));
         if (k === 'Enter') return stop(), void F.current.createProject(TEMPLATES[s.sel]!);
@@ -465,8 +471,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
             {t('sw.planHead')}
           </Text>
           {curTpl.group ? <PlanLine icon="folder" text={t('sw.planGroup', { g: curTpl.group })} /> : <PlanLine icon="folder" text={t('sw.planNoGroup')} />}
-          {curTpl.paseo ? <PlanLine icon="columns" text={t('sw.planPaseo', { dir: `~/projects/${slug(mode.name)}` })} /> : null}
-          {curTpl.paseo ? <PlanLine icon="sparkle" text={t('sw.planAgent')} right={<MiniSwitch on={agent} />} onPress={() => setAgentOn(!agent)} /> : null}
+          <PlanLine icon="columns" text={t('sw.planPaseo', { dir })} right={<MiniSwitch on={paseo} />} onPress={() => setPaseoOn(!paseo)} />
+          {paseo ? <PlanLine icon="sparkle" text={t('sw.planAgent')} right={<MiniSwitch on={agent} />} onPress={() => setAgentOn(!agent)} /> : null}
           {curTpl.due ? (
             <View style={s.planLine}>
               <Icon name="calendar" size={15} color="textSecondary" />
@@ -517,7 +523,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       {(mode.kind === 'newNeed'
         ? [['⏎', t('sw.k.create')], ['⌘⏎', t('sw.k.createGo')], ['⌥W ⌥A ⌥D', t('sw.k.toggle')], ['⇧⏎', t('sw.k.again')]]
         : mode.kind === 'newProject'
-          ? [['1–4', t('sw.k.template')], ['A', t('sw.k.agent')], ['⏎', t('sw.k.createOpen')], ['⌫', t('sw.k.rename')]]
+          ? [['1–4', t('sw.k.template')], ['P', t('sw.k.paseo')], ['A', t('sw.k.agent')], ['⏎', t('sw.k.createOpen')], ['⌫', t('sw.k.rename')]]
           : mode.kind === 'needs'
             ? [['⏎', t('sw.k.openNeed')], ['⌘⏎', t('sw.k.openProject')], ['⌫', t('sw.k.back')]]
             : [['↑↓', t('sw.k.select')], ['⏎', t('sw.k.open')], ['Tab', t('sw.k.needs')], [q ? '⌘1–5' : '1–5', t('sw.k.quick')], ['⌘N', t('sw.k.newNeed')], ['⌘⌫', t('sw.closeWs')]]

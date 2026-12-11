@@ -27,6 +27,10 @@ function clean(raw: Partial<NavPrefs>, cur: NavPrefs): NavPrefs {
       out[k.slice(0, 64)] = { workspace: v?.workspace === true, worktree: v?.worktree === true, agent: v?.agent === true, deadline: v?.deadline === true };
     next.needDefaults = out;
   }
+  if (raw.newProject !== undefined && raw.newProject && typeof raw.newProject === 'object') {
+    const root = str(raw.newProject.root, 200).trim().replace(/\/+$/, '');
+    next.newProject = { paseo: raw.newProject.paseo !== false, agent: raw.newProject.agent === true, root: /^~?\//.test(root) && !root.includes('..') ? root : '~/projects' };
+  }
   return next;
 }
 

@@ -11,6 +11,7 @@ import { space } from '@/theme';
 import { Row, SectionLabel } from '../../inputs/ui/common';
 import { useLayout } from '@/theme';
 import { InboxAnalyzerRow } from './InboxAnalyzerRow';
+import { NewProjectPrefs } from './NewProjectPrefs';
 import { calloutPrimaryKey, signOutKey, updateBlock, type CalloutModel, type Platform as P } from '../model';
 
 /** 设置: who is signed in, language, version and update status, sign out. */
@@ -93,6 +94,8 @@ export function SettingsScreen() {
         ) : null}
 
         <InboxAnalyzerRow />
+
+        <NewProjectPrefs />
 
         <SectionLabel>{t('set.version')}</SectionLabel>
         <Card testID="update">

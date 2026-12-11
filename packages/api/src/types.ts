@@ -372,6 +372,8 @@ export interface NavPrefs {
   lastTemplate: string | null;
   /** New need defaults per project: open a workspace, its worktree, start an agent, attach to the deadline. */
   needDefaults: Record<Id, { workspace: boolean; worktree: boolean; agent: boolean; deadline: boolean }>;
+  /** New projects (设置 › 新建项目): also create a Paseo project in `root`/<name>, and start an agent there. */
+  newProject?: { paseo: boolean; root: string; agent: boolean };
 }
 
 /** One Paseo agent (session) as the plugin last saw it. */
