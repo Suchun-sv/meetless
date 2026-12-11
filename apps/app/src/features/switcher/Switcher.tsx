@@ -10,7 +10,7 @@ import { useCurrent } from '@/shell/useCurrent';
 import { runCmds } from '@/features/confirm/model/run';
 import { newNeedCommand } from '@/features/needs/model/edit';
 import { needState, usePaseo, wsUrl } from '@/features/paseo/model';
-import { wsOpen } from '@/features/workbench/model';
+import { layer, openWs, useOpenWs, wsOpen } from '@/features/workbench/model';
 import { dueOf, isIdle, match, nav, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
 
 /*
@@ -351,6 +351,10 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
         if (F.current.drill(s.rows[s.sel])) return stop();
         if (k === 'Tab') return stop();
       }
+      if (prim && k === 'Backspace' && s.mode.kind === 'search') {
+        const r = s.rows[s.sel];
+        if (r?.k === 'project' && openWs.isOpen(r.id)) return stop(), closeWs(r.id, current);
+      }
       if (s.mode.kind === 'needs' && !s.q && (k === 'Backspace' || k === 'ArrowLeft')) return stop(), F.current.goBack();
       if (k === 'Enter') {
         stop();
@@ -489,7 +493,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
           ? [['1–4', t('sw.k.template')], ['A', t('sw.k.agent')], ['⏎', t('sw.k.createOpen')], ['⌫', t('sw.k.rename')]]
           : mode.kind === 'needs'
             ? [['⏎', t('sw.k.openNeed')], ['⌘⏎', t('sw.k.openProject')], ['⌫', t('sw.k.back')]]
-            : [['↑↓', t('sw.k.select')], ['⏎', t('sw.k.open')], ['Tab', t('sw.k.needs')], [q ? '⌘1–5' : '1–5', t('sw.k.quick')], ['⌘N', t('sw.k.newNeed')]]
+            : [['↑↓', t('sw.k.select')], ['⏎', t('sw.k.open')], ['Tab', t('sw.k.needs')], [q ? '⌘1–5' : '1–5', t('sw.k.quick')], ['⌘N', t('sw.k.newNeed')], ['⌘⌫', t('sw.closeWs')]]
       ).map(([kk, label]) => (
         <View key={kk} style={s.footItem}>
           <Text size="xs" color="textTertiary" style={s.kbd} tight>
@@ -582,9 +586,16 @@ function key(r: Row, i: number) {
 }
 const code = (n: Need) => Number(/\d+/.exec(n.code)?.[0] ?? 0);
 
+/** Unloads a project's workspace; the current one first returns to Meetless (else it would reopen). */
+function closeWs(id: Id, current: Id | null) {
+  if (id === current) layer.set('full');
+  openWs.close(id);
+}
+
 function RowView({ r, on, onPress, onHover, phone, q, current }: { r: Row; on: boolean; onPress: () => void; onHover: () => void; phone: boolean; q: string; current: Id | null }) {
   const { t, live, today } = useApp();
   const ov = useOverview();
+  const open = useOpenWs();
   const base = [s.row, phone && s.rowPhone, on && !phone && s.rowOn];
   const hover = Platform.OS === 'web' ? ({ onHoverIn: onHover } as object) : {};
   if (r.k === 'group') {
@@ -645,6 +656,14 @@ function RowView({ r, on, onPress, onHover, phone, q, current }: { r: Row; on: b
           </Text>
         ) : null}
         <View style={{ flex: 1 }} />
+        {open.includes(r.id) && !phone ? (
+          <Pressable onPress={() => closeWs(r.id, current)} accessibilityLabel={t('sw.closeWs')} hitSlop={6} style={s.openTag}>
+            <Text size="xs" color="textTertiary" tight>
+              {on ? t('sw.closeWs') : t('sw.wsOpen')}
+            </Text>
+            {on ? <Icon name="close" size={11} color="textTertiary" /> : null}
+          </Pressable>
+        ) : null}
         {o?.waiting ? <Dot c={colors.warning} n={o.waiting} /> : null}
         {o?.running ? <Dot c={colors.success} n={o.running} /> : null}
         <DueText due={due} />
@@ -893,5 +912,6 @@ const s = StyleSheet.create({
   trackOn: { backgroundColor: colors.text },
   knob: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.bg },
   knobOn: { transform: [{ translateX: 12 }] },
+  openTag: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 5, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   phoneBtn: { margin: 12, height: 46, borderRadius: 12, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
 });

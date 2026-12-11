@@ -15,7 +15,7 @@ import { Sidebar } from './Sidebar';
 import { TabBar } from './TabBar';
 import { Topbar } from './Topbar';
 import { useCurrent } from './useCurrent';
-import { injectDragCss, keepMounted, layer, MAC_INSET, matchShortcut, RAIL_W, TOP_STRIP, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
+import { injectDragCss, layer, openWs, useOpenWs, MAC_INSET, matchShortcut, RAIL_W, TOP_STRIP, useLayer, wsPrefs, wsShortcuts, type WsShortcut } from '@/features/workbench/model';
 import { MeetlessRail, TopStrip } from '@/features/workbench/layer';
 import { WorkspaceHost } from '@/features/workbench/ws/Workspace';
 import { SwitcherHost } from '@/features/switcher/Switcher';
@@ -93,12 +93,11 @@ function Wide({ children }: { children: ReactNode }) {
   }, [cur.projectId]);
   const pid = cur.projectId ?? last;
   const eff = pid ? mode : 'full';
-  // Mounted workspaces in a fixed order (moving a webview reloads it).
-  const [kept, setKept] = useState<{ order: Id[]; used: Id[] }>({ order: [], used: [] });
+  // Workspaces stay open once opened (closed from the ⌘L switcher), in fixed slots.
+  const recent = useOpenWs();
   useEffect(() => {
-    if (eff !== 'full' && pid) setKept((k) => (k.used[0] === pid ? k : keepMounted(k.order, k.used, pid)));
+    if (eff !== 'full' && pid) openWs.open(pid);
   }, [eff, pid]);
-  const recent = kept.order;
   // Pane windows (拆到新窗口) show this project's pane.
   useEffect(() => {
     if (pid) wsPrefs.setCurrent(pid);

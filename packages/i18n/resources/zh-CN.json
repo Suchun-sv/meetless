@@ -1645,5 +1645,7 @@
   "wb.px.linkShort": "关联已有",
   "wb.px.linkHave": "关联已有 workspace",
   "wb.px.unlinked": "未关联",
-  "wb.px.pending": "正在创建 workspace…"
+  "wb.px.pending": "正在创建 workspace…",
+  "sw.wsOpen": "工作区已打开",
+  "sw.closeWs": "关闭工作区"
 }

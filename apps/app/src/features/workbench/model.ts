@@ -318,3 +318,47 @@ export const wsOpen = {
     return () => void openSubs.delete(f);
   },
 };
+
+/**
+ * Open workspaces (2026-12-11): a project's workspace, once opened, stays loaded (also across a
+ * restart) until the user closes it. Slots keep their place (a closed one leaves a hole the next
+ * project fills): a webview moved among its siblings would reload.
+ */
+const OPEN_KEY = 'meetless.ws.open';
+let openSlots: (string | null)[] = (() => {
+  try {
+    const v = typeof localStorage !== 'undefined' ? JSON.parse(localStorage.getItem(OPEN_KEY) ?? '[]') : [];
+    return Array.isArray(v) ? v.filter((x) => typeof x === 'string' || x === null).slice(0, 40) : [];
+  } catch {
+    return [];
+  }
+})();
+const openWsSubs = new Set<() => void>();
+function saveOpen(next: (string | null)[]) {
+  while (next.length && next[next.length - 1] === null) next.pop();
+  openSlots = next;
+  try {
+    localStorage.setItem(OPEN_KEY, JSON.stringify(next));
+  } catch {
+    /* private mode */
+  }
+  openWsSubs.forEach((f) => f());
+}
+export const openWs = {
+  isOpen: (pid: string) => openSlots.includes(pid),
+  open(pid: string) {
+    if (openSlots.includes(pid)) return;
+    const hole = openSlots.indexOf(null);
+    saveOpen(hole >= 0 ? openSlots.map((x, i) => (i === hole ? pid : x)) : [...openSlots, pid]);
+  },
+  close(pid: string) {
+    if (openSlots.includes(pid)) saveOpen(openSlots.map((x) => (x === pid ? null : x)));
+  },
+};
+export function useOpenWs(): (string | null)[] {
+  return useSyncExternalStore(
+    (f) => (openWsSubs.add(f), () => void openWsSubs.delete(f)),
+    () => openSlots,
+    () => openSlots,
+  );
+}

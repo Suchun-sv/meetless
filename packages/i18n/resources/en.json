@@ -1645,5 +1645,7 @@
   "wb.px.linkShort": "Link existing",
   "wb.px.linkHave": "Link existing workspace",
   "wb.px.unlinked": "Not linked",
-  "wb.px.pending": "Creating workspace…"
+  "wb.px.pending": "Creating workspace…",
+  "sw.wsOpen": "Workspace open",
+  "sw.closeWs": "Close workspace"
 }

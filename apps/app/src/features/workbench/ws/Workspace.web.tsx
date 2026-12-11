@@ -53,14 +53,18 @@ function Fav({ link }: { link: WorkLink }) {
   return <img className="fav" src={favOf(link.url)} alt="" onError={() => setBad(true)} />;
 }
 
-export function WorkspaceHost({ projectIds, current, shown, only }: { projectIds: Id[]; current: Id | null; shown: boolean; only?: number }) {
+export function WorkspaceHost({ projectIds, current, shown, only }: { projectIds: (Id | null)[]; current: Id | null; shown: boolean; only?: number }) {
   return (
     <>
-      {projectIds.map((p) => (
+      {projectIds.map((p, i) =>
+        p === null ? (
+          <div key={`hole-${i}`} style={{ display: 'none' }} />
+        ) : (
         <div key={p} style={{ position: 'absolute', inset: 0, visibility: shown && p === current ? 'visible' : 'hidden', zIndex: p === current ? 1 : 0 }}>
           <Workspace projectId={p} active={shown && p === current} only={only} />
         </div>
-      ))}
+        ),
+      )}
     </>
   );
 }
@@ -130,8 +134,8 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   // A page loads the first time its tab shows, and then stays (hidden) while others show.
   const shownTabs = slots.map((i) => (empty(i) ? null : L.panes[i]!.active)).filter((x): x is string => !!x);
   const shownKey = shownTabs.join(',');
+  // Open workspaces load their shown pages in the background too (they stay open).
   useEffect(() => {
-    if (!active) return;
     setOpened((o) => (shownTabs.every((t) => o.includes(t)) ? o : [...o, ...shownTabs.filter((t) => !o.includes(t))]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, shownKey]);
