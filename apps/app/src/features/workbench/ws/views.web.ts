@@ -89,13 +89,22 @@ export function setCover(reason: string, on: boolean, fast = false) {
 // Background screenshots for the fast cover: every 8 s while the window shows and nothing covers.
 if (api && typeof window !== 'undefined') {
   setInterval(() => {
-    if (coveredNow || reasons.size || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    // Not document.hasFocus(): with the keyboard in a page (a native view) the renderer has no focus.
+    if (coveredNow || reasons.size || document.visibilityState !== 'visible') return;
     chain = chain.then(async () => {
       if (coveredNow) return;
       const s = await api.cover('shoot').catch(() => ({}));
       lastShots = { ...lastShots, ...s };
     });
   }, 8_000);
+  // A first set soon after start, so the first ⌥Tab already has stand-ins.
+  setTimeout(() => {
+    if (coveredNow || reasons.size) return;
+    chain = chain.then(async () => {
+      if (coveredNow) return;
+      lastShots = { ...lastShots, ...(await api.cover('shoot').catch(() => ({}))) };
+    });
+  }, 3_000);
 }
 export function useShot(id: string): string | null {
   return useSyncExternalStore(

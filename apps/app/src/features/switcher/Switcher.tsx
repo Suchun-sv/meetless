@@ -5,7 +5,7 @@ import { currentDeadline, type Id, type Need, type Project } from '@meetless/cor
 import { newProjectCommands } from '@renderer/setup/model';
 import { Icon, Text } from '@/components/ui';
 import { newId, useApp, useGo } from '@/state';
-import { colors, useLayout } from '@/theme';
+import { colors, scheme, useLayout } from '@/theme';
 import { useCurrent } from '@/shell/useCurrent';
 import { runCmds } from '@/features/confirm/model/run';
 import { newNeedCommand } from '@/features/needs/model/edit';
@@ -557,7 +557,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   if (mode.kind === 'cycle') {
     const ids = rows.filter((r): r is Extract<Row, { k: 'project' }> => r.k === 'project').map((r) => r.id);
     return (
-      <Modal visible transparent animationType="none" onRequestClose={() => switcher.close()}>
+      <Modal visible transparent animationType="fade" onRequestClose={() => switcher.close()}>
+        <View style={[StyleSheet.absoluteFill, s.frost]} />
         <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, s.cycleWrap]}>
           <CycleStrip
             ids={ids}
@@ -572,7 +573,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   }
   return (
     <Modal visible transparent animationType={phone ? 'slide' : 'fade'} onRequestClose={() => switcher.close()}>
-      <Pressable style={[StyleSheet.absoluteFill, s.scrim]} onPress={() => switcher.close()} accessibilityLabel={t('close')} />
+      <Pressable style={[StyleSheet.absoluteFill, phone ? s.scrim : s.frost]} onPress={() => switcher.close()} accessibilityLabel={t('close')} />
       <View pointerEvents="box-none" style={[StyleSheet.absoluteFill, phone ? s.wrapPhone : s.wrap]}>
         <View style={[s.panel, phone ? s.panelPhone : s.panelWide]} testID="switcher">
           <View style={[s.head, phone && { height: 56 }]}>
@@ -971,6 +972,10 @@ const s = StyleSheet.create({
   knob: { width: 14, height: 14, borderRadius: 7, backgroundColor: colors.bg },
   knobOn: { transform: [{ translateX: 12 }] },
   openTag: { flexDirection: 'row', alignItems: 'center', gap: 3, paddingHorizontal: 6, height: 20, borderRadius: 5, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
+  // Frosted glass over the window (the workspace pages' stand-ins and Meetless) instead of a flat wash.
+  frost: (scheme === 'dark'
+    ? { backgroundColor: 'rgba(20,20,20,0.38)', backdropFilter: 'blur(22px) saturate(140%)', WebkitBackdropFilter: 'blur(22px) saturate(140%)' }
+    : { backgroundColor: 'rgba(243,243,242,0.42)', backdropFilter: 'blur(22px) saturate(160%)', WebkitBackdropFilter: 'blur(22px) saturate(160%)' }) as object,
   cycleWrap: { alignItems: 'center', justifyContent: 'center' },
   cyclePanel: { width: 520, maxWidth: '92%', borderRadius: 14, paddingTop: 4, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border },
   phoneBtn: { margin: 12, height: 46, borderRadius: 12, backgroundColor: colors.text, alignItems: 'center', justifyContent: 'center' },
