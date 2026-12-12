@@ -460,7 +460,12 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
               }}
             >
               {showPeek ? (
-                <div className="ws-peek" title="标签" onPointerEnter={() => (clearTimeout(peekTimers.current[p.id]), setPeek((x) => ({ ...x, [p.id]: true })))} />
+                <div
+                  className="ws-peek"
+                  title="显示标签"
+                  onPointerEnter={() => (clearTimeout(peekTimers.current[p.id]), setPeek((x) => ({ ...x, [p.id]: true })))}
+                  onClick={() => (clearTimeout(peekTimers.current[p.id]), setPeek((x) => ({ ...x, [p.id]: true })))}
+                />
               ) : (
                 <div
                   className="ws-tabs"

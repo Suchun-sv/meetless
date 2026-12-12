@@ -283,7 +283,8 @@ export function injectDragCss() {
   dragCss = true;
   const el = document.createElement('style');
   el.textContent = `
-[data-testid="top-strip"],[data-testid="meetless-rail"],[data-testid="sidebar-shell"],[data-testid="topbar"],.ws-tabs,.ws-peek{-webkit-app-region:drag}
+[data-testid="top-strip"],[data-testid="meetless-rail"],[data-testid="sidebar-shell"],[data-testid="topbar"],.ws-tabs{-webkit-app-region:drag}
+.ws-peek{-webkit-app-region:no-drag}
 [data-testid="top-strip"] *,[data-testid="meetless-rail"] *,[data-testid="sidebar-shell"] *,[data-testid="topbar"] *,.ws-tabs>*{-webkit-app-region:no-drag}
 .ws-root.satellite .ws-tabs{padding-left:76px}
 .ws-root.mac:not(.satellite) .ws-panes{padding-top:0}

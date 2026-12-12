@@ -53,8 +53,8 @@ export const WS_CSS = `
 .ws-divider{position:relative;flex:none;width:8px;z-index:1;cursor:col-resize}
 .ws-divider::after{content:'';position:absolute;inset:40% 3px;border-radius:2px;background:transparent;transition:background 120ms ${E}}
 .ws-divider:hover::after,.ws-divider.active::after{background:${ws.ink3}}
-.ws-peek{flex:none;position:relative;height:8px;cursor:pointer}
-.ws-peek::before{content:'';position:absolute;top:3px;left:50%;width:32px;height:3px;margin-left:-16px;border-radius:2px;background:${ws.line}}
+.ws-peek{flex:none;position:relative;height:12px;cursor:pointer}
+.ws-peek::before{content:'';position:absolute;top:5px;left:50%;width:32px;height:3px;margin-left:-16px;border-radius:2px;background:${ws.line}}
 .ws-pane.focused .ws-peek::before{background:${ws.ink3}}
 .ws-frame{position:absolute;border-radius:0 0 12px 12px;overflow:hidden;background:${ws.panel}}
 .ws-frame.off{opacity:0;pointer-events:none;z-index:0}
