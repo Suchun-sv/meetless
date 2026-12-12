@@ -41,7 +41,7 @@ const tileBg = (h: number) => (DARK ? `hsl(${h} 32% 27%)` : `hsl(${h} 75% 94%)`)
 const tileFg = (h: number) => (DARK ? `hsl(${h} 60% 82%)` : `hsl(${h} 50% 36%)`);
 const WAIT = '#E5A812';
 
-export function CycleStrip({ ids, sel, onPick, groupOf, hints }: { ids: Id[]; sel: number; onPick: (i: number) => void; groupOf: Map<Id, string>; hints: [string, string][] }) {
+export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids: Id[]; sel: number; onPick: (i: number) => void; groupOf: Map<Id, string>; hints: [string, string][]; current?: Id | null }) {
   const { t, live, today } = useApp();
   const ov = useOverview();
   const { width } = useWindowDimensions();
@@ -85,7 +85,7 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints }: { ids: Id[]; se
             return (
               <Pressable key={id} onPress={() => onPick(i)} style={[st.card, { width: cardW }, compact && st.cardCmp, on && st.cardOn]}>
                 <Text size="xs" mono color={on ? 'textSecondary' : 'textTertiary'} style={st.num} tight>
-                  {String(i + 1)}
+                  {id === current ? t('sw.currentShort') : String(i + 1)}
                 </Text>
                 <View style={[st.tile, compact && st.tileCmp, { backgroundColor: tileBg(h) }]}>
                   <Text weight="semibold" style={{ color: tileFg(h), fontSize: /[㐀-鿿]/.test(m) ? (compact ? 20 : 24) : compact ? 17 : 20, lineHeight: compact ? 22 : 26 }} tight>
@@ -122,6 +122,11 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints }: { ids: Id[]; se
             <Text size="md" weight="semibold" numberOfLines={1} style={{ flexShrink: 1 }} tight>
               {live.projects[selId]!.name}
             </Text>
+            {selId === current ? (
+              <Text size="xs" color="textTertiary" tight>
+                {t('sw.stayHere')}
+              </Text>
+            ) : null}
             {groupOf.get(selId) ? (
               <Text size="xs" color="textTertiary" tight>
                 {groupOf.get(selId)}

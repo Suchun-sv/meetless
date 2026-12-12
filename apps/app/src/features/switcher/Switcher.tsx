@@ -70,7 +70,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   const go = useGo();
   const call = useSwitcherApi();
   useEffect(() => {
-    setSel(0);
+    setSel(mode.kind === 'cycle' && current ? 1 : 0);
     setTimeout(() => input.current?.focus(), 30);
   }, [mode]);
   useEffect(() => void nav.refreshOverview(), []);
@@ -95,7 +95,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   // ---- rows -------------------------------------------------------------------------------------
   const { rows, cols } = useMemo((): { rows: Row[]; cols: Row[][] | null } => {
     if (mode.kind === 'cycle') {
-      const ids = prefs.recent.map((r) => r.projectId).filter((id) => id !== current && byId.has(id)).slice(0, 9);
+      // As macOS ⌘Tab: the current project first, the previous one selected; letting go on the current stays.
+      const ids = [...(current && byId.has(current) ? [current] : []), ...prefs.recent.map((r) => r.projectId).filter((id) => id !== current && byId.has(id))].slice(0, 9);
       return { rows: ids.map((id, i): Row => ({ k: 'project', id, num: i + 1, group: groupOf.get(id) })), cols: null };
     }
     if (mode.kind === 'newProject') return { rows: TEMPLATES.map((tp, i) => ({ k: 'template', t: tp, num: i + 1 })), cols: null };
@@ -178,6 +179,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   // ---- actions ----------------------------------------------------------------------------------
   const openProject = (id: Id) => {
     switcher.close();
+    // The current project (⌥Tab let go on it): stay where you are.
+    if (id === current) return;
     go({ view: 'board', projectId: id });
   };
   const openNeed = async (need: Need, toWorkspace: boolean) => {
@@ -191,7 +194,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
     if (url && wsOpen.has()) setTimeout(() => wsOpen.emit({ projectId: need.projectId, url }), 300);
   };
   const activate = (r: Row | undefined, alt = false) => {
-    if (!r) return;
+    // ⌥Tab with no other project: letting go just closes.
+    if (!r) return void (mode.kind === 'cycle' && switcher.close());
     if (r.k === 'project') return openProject(r.id);
     if (r.k === 'need') return void openNeed(r.need, !alt);
     if (r.k === 'group') {
@@ -565,6 +569,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
             sel={Math.min(sel, Math.max(0, ids.length - 1))}
             onPick={(i) => activate(rows[i])}
             groupOf={groupOf}
+            current={current}
             hints={[[MAC_KEYS ? '⌥Tab' : 'Ctrl+Tab', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseCtrl'), t('sw.k.open')], ['esc', t('common.cancel')]]}
           />
         </View>
