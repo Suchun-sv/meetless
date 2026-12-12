@@ -364,3 +364,39 @@ export function useOpenWs(): (string | null)[] {
     () => openSlots,
   );
 }
+
+/**
+ * Idle code pages sleep (2026-12-12): a code-server tab not shown for this many minutes is unloaded
+ * (its extension host on the server then ends after code-server's reconnection grace) and stays
+ * unloaded until the user wakes it. 0 = never. Per device.
+ */
+const SLEEP_KEY = 'meetless.ws.codeSleep';
+export const CODE_SLEEP_CHOICES = [0, 10, 30, 60] as const;
+let codeSleep: number = (() => {
+  try {
+    const v = Number(typeof localStorage !== 'undefined' ? (localStorage.getItem(SLEEP_KEY) ?? 30) : 30);
+    return Number.isFinite(v) && v >= 0 ? v : 30;
+  } catch {
+    return 30;
+  }
+})();
+const sleepSubs = new Set<() => void>();
+export const codeSleepPref = {
+  get: () => codeSleep,
+  set(m: number) {
+    codeSleep = m;
+    try {
+      localStorage.setItem(SLEEP_KEY, String(m));
+    } catch {
+      /* private mode */
+    }
+    sleepSubs.forEach((f) => f());
+  },
+};
+export function useCodeSleep(): number {
+  return useSyncExternalStore(
+    (f) => (sleepSubs.add(f), () => void sleepSubs.delete(f)),
+    () => codeSleep,
+    () => codeSleep,
+  );
+}

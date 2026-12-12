@@ -1664,5 +1664,9 @@
   "set.np.save": "保存",
   "set.np.saved": "已保存",
   "sw.running": "{n} 运行中",
-  "sw.dueOn": "截止 {d}"
+  "sw.dueOn": "截止 {d}",
+  "set.codeSleep": "代码页闲置休眠",
+  "set.codeSleep.off": "不休眠",
+  "set.codeSleep.min": "{n} 分钟",
+  "set.codeSleep.hint": "工作区里的 code-server 页面超过设定时间未显示即休眠，以释放服务器内存；休眠后在页面上点「恢复」重新打开。"
 }

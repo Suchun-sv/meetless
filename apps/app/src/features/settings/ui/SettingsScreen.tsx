@@ -12,6 +12,7 @@ import { Row, SectionLabel } from '../../inputs/ui/common';
 import { useLayout } from '@/theme';
 import { InboxAnalyzerRow } from './InboxAnalyzerRow';
 import { NewProjectPrefs } from './NewProjectPrefs';
+import { CODE_SLEEP_CHOICES, codeSleepPref, useCodeSleep } from '@/features/workbench/model';
 import { calloutPrimaryKey, signOutKey, updateBlock, type CalloutModel, type Platform as P } from '../model';
 
 /** 设置: who is signed in, language, version and update status, sign out. */
@@ -97,6 +98,8 @@ export function SettingsScreen() {
 
         <NewProjectPrefs />
 
+        {Platform.OS === 'web' ? <CodeSleepRow /> : null}
+
         <SectionLabel>{t('set.version')}</SectionLabel>
         <Card testID="update">
           {block.kind === 'desktop' ? (
@@ -141,5 +144,25 @@ export function SettingsScreen() {
         <Button label={t('nav.agents')} onPress={() => go({ view: 'agents' })} style={{ alignSelf: 'flex-start' }} />
       </View>
     </Screen>
+  );
+}
+
+/** 工作区 › 代码页闲置休眠: unload code-server pages not shown for N minutes (0 = never). */
+function CodeSleepRow() {
+  const { t } = useApp();
+  const v = useCodeSleep();
+  return (
+    <>
+      <SectionLabel>{t('set.codeSleep')}</SectionLabel>
+      <Segmented
+        value={String(v)}
+        onChange={(x) => codeSleepPref.set(Number(x))}
+        accessibilityLabel={t('set.codeSleep')}
+        options={CODE_SLEEP_CHOICES.map((m) => ({ value: String(m), label: m ? t('set.codeSleep.min', { n: m }) : t('set.codeSleep.off') }))}
+      />
+      <Text size="sm" color="textTertiary">
+        {t('set.codeSleep.hint')}
+      </Text>
+    </>
   );
 }

@@ -1664,5 +1664,9 @@
   "set.np.save": "Save",
   "set.np.saved": "Saved",
   "sw.running": "{n} running",
-  "sw.dueOn": "Due {d}"
+  "sw.dueOn": "Due {d}",
+  "set.codeSleep": "Idle code pages",
+  "set.codeSleep.off": "Never",
+  "set.codeSleep.min": "{n} min",
+  "set.codeSleep.hint": "code-server pages in the workspace not shown for this long are unloaded to free server memory; press Wake on the page to reopen."
 }

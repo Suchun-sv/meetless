@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE, type ReactNode } from 'react';
 import type { WorkLayout, WorkLink } from '@meetless/api';
 import type { Id } from '@meetless/core';
-import { detachedPanes, kindOf, MAC_INSET, MAX_PANES, ownLinks, publishCols, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsOpen, wsPrefs, wsShortcuts } from '../model';
+import { codeSleepPref, detachedPanes, kindOf, MAC_INSET, MAX_PANES, ownLinks, publishCols, reconcile, useLinkMap, useWorkbench, useWsPrefs, wsOpen, wsPrefs, wsShortcuts } from '../model';
 import { injectWsCss } from './css';
 import { WsIcon } from './icons';
 import { WsFrame, type FrameHandle, type FrameState } from './WsFrame';
@@ -134,11 +134,39 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   // A page loads the first time its tab shows, and then stays (hidden) while others show.
   const shownTabs = slots.map((i) => (empty(i) ? null : L.panes[i]!.active)).filter((x): x is string => !!x);
   const shownKey = shownTabs.join(',');
-  // Open workspaces load their shown pages in the background too (they stay open).
+  // Open workspaces load their shown pages in the background too (they stay open), except code pages
+  // (code-server, heavy on the server): those load when their project shows, and a code page that
+  // slept after being idle (asleep) waits for 恢复.
+  const [asleep, setAsleep] = useState<string[]>([]);
+  const isCode = (id: string) => map.get(id)?.kind === 'code';
   useEffect(() => {
-    setOpened((o) => (shownTabs.every((t) => o.includes(t)) ? o : [...o, ...shownTabs.filter((t) => !o.includes(t))]));
+    const want = shownTabs.filter((t) => !asleep.includes(t) && (active || !isCode(t)));
+    setOpened((o) => (want.every((t) => o.includes(t)) ? o : [...o, ...want.filter((t) => !o.includes(t))]));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, shownKey]);
+  }, [active, shownKey, asleep]);
+  // Idle code pages sleep after 设置 › 代码页闲置休眠 minutes out of sight.
+  const seenAt = useRef<Record<string, number>>({});
+  const onNow = useRef<(id: string) => boolean>(() => false);
+  useEffect(() => {
+    if (satellite) return;
+    const t = setInterval(() => {
+      const mins = codeSleepPref.get();
+      const now = Date.now();
+      for (const id of opened) if (onNow.current(id) || seenAt.current[id] === undefined) seenAt.current[id] = now;
+      if (!mins) return;
+      const tired = opened.filter((id) => isCode(id) && !onNow.current(id) && now - (seenAt.current[id] ?? now) > mins * 60_000);
+      if (!tired.length) return;
+      setOpened((o) => o.filter((id) => !tired.includes(id)));
+      setAsleep((a) => [...a, ...tired.filter((id) => !a.includes(id))]);
+      for (const id of tired) delete seenAt.current[id];
+    }, 30_000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opened, satellite]);
+  const wake = (id: string) => {
+    seenAt.current[id] = Date.now();
+    setAsleep((a) => a.filter((x) => x !== id));
+  };
 
   const measure = useCallback(() => {
     const r = root.current?.getBoundingClientRect();
@@ -507,6 +535,15 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
                     </button>
                   </div>
                 ) : null}
+                {!isNew && cur && asleep.includes(cur.id) ? (
+                  <div className="ws-asleep">
+                    <p className="title">{cur.label}</p>
+                    <p className="hint">代码页闲置已休眠，以释放服务器内存</p>
+                    <button className="primary" onClick={() => wake(cur.id)}>
+                      恢复
+                    </button>
+                  </div>
+                ) : null}
                 {!isNew && cur && st?.crashed ? (
                   <div className="ws-asleep">
                     <p className="title">{cur.label}</p>
@@ -524,6 +561,13 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
           return [<div key={`d-${p.id}`} className="ws-divider" title="拖动调整宽度，双击恢复等宽" onPointerDown={(e) => startResize(e, prev, i)} onDoubleClick={equalize} />, card];
         })}
       </div>
+      {(() => {
+        onNow.current = (id: string) => {
+          const pi = L.panes.findIndex((p) => p.tabs.includes(id));
+          return pi >= 0 && active && slots.includes(pi) && !empty(pi) && L.panes[pi]!.active === id;
+        };
+        return null;
+      })()}
       {opened.map((id) => {
         const l = map.get(id);
         const pi = L.panes.findIndex((p) => p.tabs.includes(id));
