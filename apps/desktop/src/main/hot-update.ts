@@ -252,9 +252,11 @@ export class HotUpdater {
       rmSync(part, { recursive: true, force: true });
     }
     pick.writeState(this.o.hotDir, { ...pick.readState(this.o.hotDir), current: m.commit, booting: null });
-    // Two copies at most: this one and the one running now.
+    // At most: this one, the renderer running now, and the one the main process started from (its main
+    // and preload stay in use after a reload-only update; deleting it left new windows without the
+    // preload, so they came up as the web page asking for a sign-in).
     for (const name of readdirSync(this.o.hotDir)) {
-      if (/^[0-9a-f]{7,40}$/.test(name) && name !== m.commit && name !== this.st.running) rmSync(join(this.o.hotDir, name), { recursive: true, force: true });
+      if (/^[0-9a-f]{7,40}$/.test(name) && name !== m.commit && name !== this.st.running && name !== this.o.runningHot) rmSync(join(this.o.hotDir, name), { recursive: true, force: true });
     }
     const apply = applyKind(running.parts, m.parts);
     this.o.log?.(`hot update ${m.commit.slice(0, 7)} ready (${apply})`);
