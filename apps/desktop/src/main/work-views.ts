@@ -223,7 +223,12 @@ export function installWorkViews(opts: {
         .map(async ([id, en]) => {
           try {
             const img = await Promise.race([en.view.webContents.capturePage(), new Promise<null>((r) => setTimeout(() => r(null), 600))]);
-            if (img && !img.isEmpty()) shots[id] = `data:image/jpeg;base64,${img.toJPEG(80).toString('base64')}`;
+            if (img && !img.isEmpty()) {
+              // Half size: a stand-in under a dimmed panel, encoded fast enough to take in the background.
+              const { width } = img.getSize();
+              const small = width > 800 ? img.resize({ width: Math.round(width / 2), quality: 'good' }) : img;
+              shots[id] = `data:image/jpeg;base64,${small.toJPEG(75).toString('base64')}`;
+            }
           } catch {
             /* no shot: the placeholder stays plain */
           }

@@ -12,6 +12,7 @@ import { newNeedCommand } from '@/features/needs/model/edit';
 import { needState, usePaseo, wsUrl } from '@/features/paseo/model';
 import { layer, openWs, useOpenWs, wsOpen } from '@/features/workbench/model';
 import { CycleStrip } from './CycleStrip';
+import { setCover } from '@/features/workbench/ws/views';
 import { dueOf, isIdle, match, nav, newProjectPrefs, onStep, slug, switcher, useNav, useOverview, useSwitcher, useSwitcherApi, type Due, type Hit, type SwitcherMode } from './model';
 
 /*
@@ -43,6 +44,11 @@ const MAC_KEYS = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navi
 export function SwitcherHost() {
   const cur = useCurrent();
   useNav();
+  const open = useSwitcher() !== null;
+  // The workspace's native pages sit above the renderer: they go away the moment the panel opens.
+  useEffect(() => {
+    setCover('switcher', open, true);
+  }, [open]);
   useEffect(() => {
     if (cur.projectId) nav.visit(cur.projectId);
   }, [cur.projectId]);

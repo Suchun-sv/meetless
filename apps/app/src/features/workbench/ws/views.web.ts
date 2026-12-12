@@ -39,15 +39,22 @@ export function dropView(id: string) {
 }
 export const viewCmd = (id: string, action: 'back' | 'forward' | 'reload' | 'load' | 'focus', arg?: string) => void api?.cmd(id, action, arg).catch(() => undefined);
 
-/* Covering: by reason (busy: a drag; modal: a sheet or dialog open). */
+/* Covering: by reason (busy: a drag; modal: a sheet or dialog open; switcher: ⌘L / ⌥Tab). */
 const reasons = new Set<string>();
 let shots: Record<string, string> = {};
+/** The latest screenshot of each page (kept fresh in the background) for covering at once. */
+let lastShots: Record<string, string> = {};
 const subs = new Set<() => void>();
 let chain: Promise<void> = Promise.resolve();
 let coveredNow = false;
 const notify = () => subs.forEach((f) => f());
 const frame = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
-export function setCover(reason: string, on: boolean) {
+/**
+ * `fast`: the pages go away at once (a native page sits above everything the renderer draws, so a
+ * panel opened over it would be hidden behind it until fresh screenshots were taken); their latest
+ * background screenshots stand in. Otherwise screenshots are taken first, so nothing flashes.
+ */
+export function setCover(reason: string, on: boolean, fast = false) {
   if (!api) return;
   if (on === reasons.has(reason)) return;
   if (on) reasons.add(reason);
@@ -58,7 +65,14 @@ export function setCover(reason: string, on: boolean) {
     coveredNow = want;
     if (want) {
       flush();
+      if (fast) {
+        shots = { ...lastShots };
+        notify();
+        await api.cover('hide').catch(() => undefined);
+        return;
+      }
       shots = await api.cover('shoot').catch(() => ({}));
+      lastShots = { ...lastShots, ...shots };
       notify();
       await frame();
       await api.cover('hide').catch(() => undefined);
@@ -71,6 +85,17 @@ export function setCover(reason: string, on: boolean) {
       }, 150);
     }
   });
+}
+// Background screenshots for the fast cover: every 8 s while the window shows and nothing covers.
+if (api && typeof window !== 'undefined') {
+  setInterval(() => {
+    if (coveredNow || reasons.size || document.visibilityState !== 'visible' || !document.hasFocus()) return;
+    chain = chain.then(async () => {
+      if (coveredNow) return;
+      const s = await api.cover('shoot').catch(() => ({}));
+      lastShots = { ...lastShots, ...s };
+    });
+  }, 8_000);
 }
 export function useShot(id: string): string | null {
   return useSyncExternalStore(
