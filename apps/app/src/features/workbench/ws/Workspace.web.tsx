@@ -16,6 +16,8 @@ import { usePaseo, wksOf } from '../../paseo/model';
  */
 
 type Layout = Required<WorkLayout>;
+const PANES_AT = 'meetless.ws.panesAt';
+const LAYOUT_BUMP = 'meetless.ws.layoutBump';
 type Rect = { l: number; t: number; w: number; h: number };
 const range = (n: number) => Array.from({ length: n }, (_, i) => i);
 
@@ -108,7 +110,7 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
   const [fs, setFs] = useState<Record<string, FrameState>>({});
   const [gen, setGen] = useState<Record<string, number>>({});
   const [rects, setRects] = useState<Record<string, Rect>>({});
-  const [drag, setDrag] = useState<{ tabId: string; from: number; x: number; y: number; target: number | null } | null>(null);
+  const [drag, setDrag] = useState<{ tabId: string; from: number; x: number; y: number; target: number | null; out?: number | null } | null>(null);
   const [resizing, setResizing] = useState(false);
   const [peek, setPeek] = useState<Record<string, boolean>>({});
   const root = useRef<HTMLDivElement>(null);
@@ -274,6 +276,39 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
       }
     });
   });
+  // Pane windows: where this window's panes are on screen (for a tab dragged back in), and a reload
+  // when a pane window moved a tab here.
+  useEffect(() => {
+    if (satellite || !active) return;
+    const publish = () => {
+      const panes = slots
+        .map((i) => {
+          const el = cardEls.current[i];
+          if (!el) return null;
+          const b = el.getBoundingClientRect();
+          return { i, x: Math.round(window.screenX + b.left), y: Math.round(window.screenY + b.top), w: Math.round(b.width), h: Math.round(b.height) };
+        })
+        .filter(Boolean);
+      try {
+        const v = JSON.stringify({ pid: projectId, panes });
+        if (localStorage.getItem(PANES_AT) !== v) localStorage.setItem(PANES_AT, v);
+      } catch {
+        /* not shared */
+      }
+    };
+    publish();
+    const t = detached.length ? setInterval(publish, 1000) : null;
+    const onBump = (e: StorageEvent) => {
+      if (e.key === LAYOUT_BUMP && e.newValue?.startsWith(`${projectId}:`)) void reload();
+    };
+    window.addEventListener('resize', publish);
+    window.addEventListener('storage', onBump);
+    return () => {
+      if (t) clearInterval(t);
+      window.removeEventListener('resize', publish);
+      window.removeEventListener('storage', onBump);
+    };
+  });
   // A need's Paseo workspace or session (NeedPaseo): show its tab in the focused pane, adding it if new.
   useEffect(() => {
     if (satellite) return;
@@ -313,6 +348,22 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     return () => window.removeEventListener('blur', onBlur);
   }, [active, L.panes]);
 
+  // A pane window: a tab dragged out of it goes to the main window's pane under the pointer (the main
+  // window publishes where its panes are on screen), else its first pane still in the main window.
+  const outTarget = (ev: PointerEvent): number | null => {
+    if (!satellite) return null;
+    if (ev.clientX >= 0 && ev.clientY >= 0 && ev.clientX <= window.innerWidth && ev.clientY <= window.innerHeight) return null;
+    let at: { pid: string; panes: { i: number; x: number; y: number; w: number; h: number }[] } | null = null;
+    try {
+      at = JSON.parse(localStorage.getItem(PANES_AT) ?? 'null');
+    } catch {
+      at = null;
+    }
+    const panes = at && at.pid === projectId ? at.panes : [];
+    const hit = panes.find((r) => ev.screenX >= r.x && ev.screenX <= r.x + r.w && ev.screenY >= r.y && ev.screenY <= r.y + r.h);
+    if (hit && hit.i !== only) return hit.i;
+    return panes.find((r) => r.i !== only)?.i ?? (only === 0 ? 1 : 0);
+  };
   const targetAt = (x: number, y: number, from: number): number | null => {
     const el = document.elementFromPoint(x, y)?.closest('[data-ws-idx]');
     const i = el ? Number(el.getAttribute('data-ws-idx')) : NaN;
@@ -325,13 +376,15 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     const sx = e.clientX;
     const sy = e.clientY;
     let started = false;
+    let lastOut: number | null = null;
     const move = (ev: PointerEvent) => {
+      lastOut = outTarget(ev);
       if (!started) {
         if (Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) return;
         started = true;
         document.body.classList.add('ws-dragging');
       }
-      setDrag({ tabId, from: i, x: ev.clientX, y: ev.clientY, target: targetAt(ev.clientX, ev.clientY, i) });
+      setDrag({ tabId, from: i, x: ev.clientX, y: ev.clientY, target: targetAt(ev.clientX, ev.clientY, i), out: outTarget(ev) });
     };
     const finish = (ev: PointerEvent | null) => {
       el.removeEventListener('pointermove', move);
@@ -343,15 +396,22 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
         if (ev) activate(i, tabId);
         return;
       }
+      // Released outside the window, the release itself may not arrive (a cancel does): the last position counts.
+      const out = ev ? outTarget(ev) : lastOut;
       const t = ev ? targetAt(ev.clientX, ev.clientY, i) : null;
       setDrag(null);
-      if (t !== null) moveTab(tabId, i, t);
+      if (out !== null) {
+        moveTab(tabId, i, out);
+        // The layout is saved shortly after; then the main window reads it again.
+        setTimeout(() => localStorage.setItem(LAYOUT_BUMP, `${projectId}:${Date.now()}`), 1200);
+      } else if (t !== null) moveTab(tabId, i, t);
     };
     const up = (ev: PointerEvent) => finish(ev);
     const cancel = () => finish(null);
     const esc = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         ev.stopPropagation();
+        lastOut = null;
         try {
           el.releasePointerCapture(e.pointerId);
         } catch {
@@ -626,8 +686,8 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
             })
         : null}
       {drag ? (
-        <div className="ws-ghost" style={{ transform: `translate(${drag.x + 12}px, ${drag.y + 8}px)` }}>
-          {map.get(drag.tabId)?.label}
+        <div className="ws-ghost" style={{ transform: `translate(${Math.min(Math.max(drag.x + 12, 0), window.innerWidth - 230)}px, ${Math.min(Math.max(drag.y + 8, 0), window.innerHeight - 30)}px)` }}>
+          {drag.out != null ? `移回主窗口：${L.panes[drag.out]?.name || '主窗口'}` : map.get(drag.tabId)?.label}
         </div>
       ) : null}
     </div>
