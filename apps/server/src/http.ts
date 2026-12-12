@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { pdfjsAsset, pdfViewerPage } from './pdf-view';
 import { fileOpenTickets, INLINE_TYPES } from './file-open';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
@@ -232,12 +233,34 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
 
   // 「在工作区打开」: the signed links made by files.open (api/routes-files.ts).
   const openTickets = fileOpenTickets(cfg.dataDir);
+  // pdf.js for the PDF viewer page (public library files only).
+  app.get('/v1/pdfjs/*', async (req, reply) => {
+    const a = pdfjsAsset(String((req.params as { '*': string })['*'] ?? ''));
+    if (!a) return reply.code(404).send();
+    return reply.header('content-type', a.type).header('cache-control', 'public, max-age=86400').send(a.body);
+  });
+  // 「在工作区打开」 for a PDF: the viewer page; the file itself comes from /v1/open/ with the same ticket.
+  app.get('/v1/view/*', async (req, reply) => {
+    const rest = String((req.params as { '*': string })['*'] ?? '');
+    const ticket = rest.split('/')[0] ?? '';
+    const tk = openTickets.verify(ticket);
+    if (!tk || !(await service.canReadBlob(tk.u, tk.h))) return reply.code(403).type('text/plain; charset=utf-8').send('链接已失效，请在 Meetless 里重新「在工作区打开」。');
+    const name = decodeURIComponent(rest.slice(ticket.length + 1) || 'file.pdf');
+    const v = pdfViewerPage(`/v1/open/${rest}`, name);
+    return reply.header('content-type', 'text/html; charset=utf-8').header('cache-control', 'no-store').header('content-security-policy', v.csp).send(v.html);
+  });
   // The ticket is the first segment of the wildcard: it is longer than Fastify's 100-character param limit.
   app.get('/v1/open/*', async (req, reply) => {
     const ticket = String((req.params as { '*': string })['*'] ?? '').split('/')[0] ?? '';
     const tk = openTickets.verify(ticket);
     const meta = tk ? await service.blobMeta.get(tk.h) : null;
     if (!tk || !meta || !(await service.canReadBlob(tk.u, tk.h))) return reply.code(403).type('text/plain; charset=utf-8').send('链接已失效，请在 Meetless 里重新「在工作区打开」。');
+    // A PDF opened as a page (an older workspace tab) goes to the viewer instead of downloading;
+    // pdf.js's own fetch (Sec-Fetch-Dest: empty) gets the bytes.
+    const dest = String(req.headers['sec-fetch-dest'] ?? '');
+    if (meta.mediaType === 'application/pdf' && (dest === 'document' || dest === 'iframe')) {
+      return reply.redirect(`/v1/view/${String((req.params as { '*': string })['*'] ?? '')}`, 302);
+    }
     const inline = INLINE_TYPES.has(meta.mediaType);
     return reply
       .header('content-type', meta.mediaType)

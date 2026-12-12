@@ -280,9 +280,9 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     return wsOpen.on((v) => {
       if (v.projectId !== projectId) return;
       const bare = (u: string) => u.split('?')[0]!.replace(/\/+$/, '');
-      const file = v.url.includes('/v1/open/');
+      const file = /\/v1\/(open|view)\//.test(v.url);
       // A file link changes with each signing: the same file is its tab with the same name.
-      const hit = links.find((l) => (file ? l.url.includes('/v1/open/') && l.label === v.label : bare(l.url) === bare(v.url)));
+      const hit = links.find((l) => (file ? /\/v1\/(open|view)\//.test(l.url) && l.label === v.label : bare(l.url) === bare(v.url)));
       const want = v.pane !== undefined && v.pane < L.panes.length ? v.pane : null;
       const i = want ?? (slots.includes(focused) ? focused : (slots[0] ?? 0));
       const visible = Math.max(L.visible, i + 1);

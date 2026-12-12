@@ -10,6 +10,8 @@ export const FILE_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
     if (!/^[A-Za-z0-9:_-]{16,160}$/.test(hash) || !(await deps.service.canReadBlob(p.userId, hash))) throw new ApiError('NOT_AUTHORISED');
     const name = (typeof req.name === 'string' ? req.name : 'file').replace(/[\\/?#]+/g, ' ').trim().slice(0, 120) || 'file';
     const base = (deps.cfg.agentUrl ?? '').replace(/\/+$/, '');
-    return { url: `${base}/v1/open/${fileOpenTickets(deps.cfg.dataDir).issue(p.userId, hash)}/${encodeURIComponent(name)}` };
+    // PDFs open in the pdf.js page (the desktop's pages have no PDF plugin); other files as they are.
+    const pdf = (await deps.service.blobMeta.get(hash))?.mediaType === 'application/pdf' || /\.pdf$/i.test(name);
+    return { url: `${base}/v1/${pdf ? 'view' : 'open'}/${fileOpenTickets(deps.cfg.dataDir).issue(p.userId, hash)}/${encodeURIComponent(name)}` };
   },
 };
