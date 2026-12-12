@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { OpenInWorkspaceButton } from '@/features/workbench/OpenInWorkspace';
 import { Pressable, ScrollView, StyleSheet, View } from 'react-native';
 import { noDots, type Id, type Input } from '@meetless/core';
 import { acceptCommands } from '@renderer/collab/confirm';
@@ -295,6 +296,7 @@ function InputSheet({
             {t('in.preview')}
           </Text>
           {h.hasOriginal ? <Button label={t('af.original')} size="sm" variant="ghost" onPress={() => void download()} /> : null}
+          {h.hasOriginal && input.kind === 'pdf' && input.blobHash ? <OpenInWorkspaceButton projectId={input.projectId} hash={input.blobHash} name={`${noDots(input.title).replace(/\.pdf$/i, '')}.pdf`} variant="ghost" /> : null}
         </Row>
       ) : null}
       {paras.map((p) => (

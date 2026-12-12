@@ -238,15 +238,15 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
       commit(withPanes((ps) => (ps[i]!.tabs.push(id), void (ps[i]!.active = id))));
     }
   };
-  const addLink = async (i: number, raw: string): Promise<boolean> => {
+  const addLink = async (i: number, raw: string, label?: string, visible?: number): Promise<boolean> => {
     const url = normalizeUrl(raw);
     if (!url) return false;
     const before = new Set(links.map((l) => l.id));
-    const r = await saveOwn([...ownLinks(data), { kind: kindOf(url), label: hostOf(url), url }]);
+    const r = await saveOwn([...ownLinks(data), { kind: kindOf(url), label: (label ?? hostOf(url)).slice(0, 60), url }]);
     if ('error' in r) return false;
     const added = r.data.links.find((l) => !before.has(l.id));
     if (added) {
-      const next = reconcile(r.data.links, { ...L, panes: L.panes.map((p, j) => (j === i ? { ...p, tabs: [...p.tabs, added.id], active: added.id } : p)) });
+      const next = reconcile(r.data.links, { ...L, visible: Math.max(L.visible, visible ?? 0), panes: L.panes.map((p, j) => (j === i ? { ...p, tabs: [...p.tabs, added.id], active: added.id } : p)) });
       setAdding((a) => ({ ...a, [L.panes[i]!.id]: false }));
       commit(next);
     }
@@ -280,10 +280,23 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     return wsOpen.on((v) => {
       if (v.projectId !== projectId) return;
       const bare = (u: string) => u.split('?')[0]!.replace(/\/+$/, '');
-      const hit = links.find((l) => bare(l.url) === bare(v.url));
-      const i = slots.includes(focused) ? focused : (slots[0] ?? 0);
-      if (!hit) return void addLink(i, v.url);
-      openHere(i, hit.id);
+      const file = v.url.includes('/v1/open/');
+      // A file link changes with each signing: the same file is its tab with the same name.
+      const hit = links.find((l) => (file ? l.url.includes('/v1/open/') && l.label === v.label : bare(l.url) === bare(v.url)));
+      const want = v.pane !== undefined && v.pane < L.panes.length ? v.pane : null;
+      const i = want ?? (slots.includes(focused) ? focused : (slots[0] ?? 0));
+      const visible = Math.max(L.visible, i + 1);
+      if (!hit) return void addLink(i, v.url, v.label, visible);
+      // Into pane i (moved there if it sits elsewhere), shown, with the pane itself shown.
+      const panes = L.panes.map((p) => ({ ...p, tabs: p.tabs.filter((x) => x !== hit.id || p === L.panes[i]) }));
+      const to = panes[i]!;
+      if (!to.tabs.includes(hit.id)) to.tabs.push(hit.id);
+      to.active = hit.id;
+      for (const p of panes) if (p !== to && p.active === hit.id) p.active = p.tabs[0] ?? null;
+      setAdding((a) => ({ ...a, [to.id]: false }));
+      setMaxed(null);
+      commit({ ...L, visible, panes });
+      setFocused(i);
       if (v.url !== hit.url) setTimeout(() => frames.current[hit.id]?.load(v.url), 300);
     });
   });

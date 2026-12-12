@@ -1668,5 +1668,7 @@
   "set.codeSleep": "Idle code pages",
   "set.codeSleep.off": "Never",
   "set.codeSleep.min": "{n} min",
-  "set.codeSleep.hint": "code-server pages in the workspace not shown for this long are unloaded to free server memory; press Wake on the page to reopen."
+  "set.codeSleep.hint": "code-server pages in the workspace not shown for this long are unloaded to free server memory; press Wake on the page to reopen.",
+  "wb.openIn": "Open in workspace",
+  "wb.openInTitle": "Open in which pane"
 }

@@ -309,6 +309,8 @@ export interface ApiSpec {
   'paseo.create': { req: { projectId: Id; needId: Id; title: string; cwd?: string; worktree?: boolean; startAgent?: boolean }; res: PaseoView };
   /** Per project: sessions waiting on the user and running, over its linked and bound workspaces; last activity. */
   'paseo.overview': { req: Record<string, never>; res: { byProject: Record<Id, { waiting: number; running: number; lastAt: IsoTime | null }> } };
+  /** 「在工作区打开」: a signed link (30 days, re-checked on use) to a file the caller can read. */
+  'files.open': { req: { hash: string; name?: string }; res: { url: string } };
   /** ⌘L 切换器: the caller's groups, recent projects and creation defaults (private to them). */
   'nav.get': { req: Record<string, never>; res: NavPrefs };
   /** Replaces the given parts of the caller's NavPrefs. */

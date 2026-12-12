@@ -88,7 +88,7 @@ export function installWorkViews(opts: {
   };
 
   const create = (win: BrowserWindow, owner: WebContents, id: string, url: string): Entry => {
-    const view = new WebContentsView({ webPreferences: { partition: WORK_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
+    const view = new WebContentsView({ webPreferences: { partition: WORK_PARTITION, plugins: true, sandbox: true, contextIsolation: true, nodeIntegration: false, webSecurity: true } });
     view.setBorderRadius(12);
     const wc = view.webContents;
     // Links that open a window go to the system browser; a page navigates only to http(s).

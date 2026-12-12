@@ -16,6 +16,7 @@ import { WRITE_HANDLERS } from './routes-write';
 import { WORKBENCH_HANDLERS } from './routes-workbench';
 import { PASEO_HANDLERS } from './routes-paseo';
 import { NAV_HANDLERS } from './routes-nav';
+import { FILE_HANDLERS } from './routes-files';
 
 export {
   API_STATUS,
@@ -62,6 +63,7 @@ export const HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   ...WORKBENCH_HANDLERS,
   ...PASEO_HANDLERS,
   ...NAV_HANDLERS,
+  ...FILE_HANDLERS,
 };
 
 const notImplemented = async (): Promise<never> => {

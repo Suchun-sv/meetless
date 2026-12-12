@@ -126,6 +126,7 @@ export const API_ROUTES = {
   'workbench.setLayout': { method: 'POST', path: '/v1/projects/:projectId/workbench-layout', auth: 'user', from: ['app'] },
   'workbench.agentSync': { method: 'POST', path: '/v1/projects/:projectId/agent-workbench', auth: 'agent', from: ['mcp'] },
   'paseo.overview': { method: 'GET', path: '/v1/me/paseo-overview', auth: 'user', from: ['app'] },
+  'files.open': { method: 'POST', path: '/v1/file-open', auth: 'user', from: ['app'] },
   'nav.get': { method: 'GET', path: '/v1/me/nav', auth: 'user', from: ['app'] },
   'nav.set': { method: 'POST', path: '/v1/me/nav', auth: 'user', from: ['app'] },
   'paseo.createProject': { method: 'POST', path: '/v1/projects/:projectId/paseo-project', auth: 'user', from: ['app'] },

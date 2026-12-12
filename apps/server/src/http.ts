@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { fileOpenTickets, INLINE_TYPES } from './file-open';
 import { readFileSync } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
 import { join } from 'node:path';
@@ -227,6 +228,26 @@ export async function buildApp(opts: AppOptions): Promise<FastifyInstance> {
       .header('content-disposition', 'attachment')
       .header('content-security-policy', "sandbox; default-src 'none'")
       .send(service.blobFiles.read(hash));
+  });
+
+  // 「在工作区打开」: the signed links made by files.open (api/routes-files.ts).
+  const openTickets = fileOpenTickets(cfg.dataDir);
+  // The ticket is the first segment of the wildcard: it is longer than Fastify's 100-character param limit.
+  app.get('/v1/open/*', async (req, reply) => {
+    const ticket = String((req.params as { '*': string })['*'] ?? '').split('/')[0] ?? '';
+    const tk = openTickets.verify(ticket);
+    const meta = tk ? await service.blobMeta.get(tk.h) : null;
+    if (!tk || !meta || !(await service.canReadBlob(tk.u, tk.h))) return reply.code(403).type('text/plain; charset=utf-8').send('链接已失效，请在 Meetless 里重新「在工作区打开」。');
+    const inline = INLINE_TYPES.has(meta.mediaType);
+    return reply
+      .header('content-type', meta.mediaType)
+      .header('content-length', String(meta.size))
+      .header('cache-control', 'private, max-age=3600')
+      .header('x-content-type-options', 'nosniff')
+      .header('content-disposition', inline ? 'inline' : 'attachment')
+      // The browser's PDF viewer does not run in a sandboxed document; a PDF still runs no page script.
+      .header('content-security-policy', inline ? "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'; object-src 'self'; frame-ancestors *" : "sandbox; default-src 'none'")
+      .send(service.blobFiles.read(tk.h));
   });
 
   // GET /, /index.html and other files under cfg.webDir (design 2026-11-25 §4): the renderer

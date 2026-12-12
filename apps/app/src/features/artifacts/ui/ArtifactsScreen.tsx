@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { isPdf, OpenInWorkspaceButton } from '@/features/workbench/OpenInWorkspace';
 import { Linking, ScrollView, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { shareableView, type Artifact, type ArtifactVersion, type Id } from '@meetless/core';
@@ -136,6 +137,10 @@ function ArtifactHead({ artifact }: { artifact: Artifact }) {
       <Row wrap>
         {h.canCopy ? <Button testID="af-copy" label={t('af.copyAgent')} size="sm" onPress={copy} /> : null}
         {h.openUrl ? <Button testID="af-open" label={t('af.open', { w: h.where })} size="sm" onPress={() => void Linking.openURL(h.openUrl!)} /> : null}
+        {(() => {
+          const v = artifact.versions.at(-1);
+          return v?.blobHash && isPdf(artifact.title, v.mediaType) ? <OpenInWorkspaceButton projectId={artifact.projectId} hash={v.blobHash} name={/\.pdf$/i.test(artifact.title) ? artifact.title : `${artifact.title}.pdf`} /> : null;
+        })()}
         {h.share === 'ok' ? <Button testID="af-share" label={t('pv.publish')} size="sm" onPress={() => void shareArtifact(submit, live, me, artifact)} /> : null}
         {h.share === 'links_private' ? (
           <Text size="xs" color="warning">

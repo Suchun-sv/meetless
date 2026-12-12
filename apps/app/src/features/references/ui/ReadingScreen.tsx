@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { isPdf, OpenInWorkspaceButton } from '@/features/workbench/OpenInWorkspace';
 import { Pressable, ScrollView, StyleSheet, View, type NativeScrollEvent, type NativeSyntheticEvent } from 'react-native';
 import { noDots, type Id } from '@meetless/core';
 import type { MessageKey } from '@meetless/i18n';
@@ -92,6 +93,7 @@ export function ReadingScreen({ r, projectId, menu }: { r: ReadingDetail; projec
                 </Text>
               )}
             </View>
+            {r.doc && isPdf(r.doc.fileName, r.doc.mediaType) ? <OpenInWorkspaceButton projectId={r.projectId} hash={r.doc.blobHash} name={r.doc.fileName} /> : null}
           </View>
           {digest ? (
             <View style={st.switch}>

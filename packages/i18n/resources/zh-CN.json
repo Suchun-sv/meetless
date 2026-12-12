@@ -1668,5 +1668,7 @@
   "set.codeSleep": "代码页闲置休眠",
   "set.codeSleep.off": "不休眠",
   "set.codeSleep.min": "{n} 分钟",
-  "set.codeSleep.hint": "工作区里的 code-server 页面超过设定时间未显示即休眠，以释放服务器内存；休眠后在页面上点「恢复」重新打开。"
+  "set.codeSleep.hint": "工作区里的 code-server 页面超过设定时间未显示即休眠，以释放服务器内存；休眠后在页面上点「恢复」重新打开。",
+  "wb.openIn": "在工作区打开",
+  "wb.openInTitle": "在哪一栏打开"
 }

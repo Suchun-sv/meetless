@@ -122,6 +122,7 @@ function set(next: Partial<typeof state>) {
   for (const f of subs) f();
 }
 export const layer = {
+  get: () => state,
   /** ⌘⇧M: into full, or back to where it was. */
   toggleFull: () => (state.mode === 'full' ? set({ mode: state.back, fromWs: false }) : set({ mode: 'full', back: state.mode, fromWs: true })),
   /** Esc in full: back to the workspace (only when it came from there). */
@@ -312,11 +313,13 @@ export function useCols() {
 }
 
 /** Open a page in the project's workspace (a need's Paseo workspace); no listener = no workspace here. */
-const openSubs = new Set<(v: { projectId: string; url: string }) => void>();
+/** `pane`: which pane (0 AI区, 1 草稿区, 2 产出区; default the focused one); `label`: the tab's name (also how a file tab is found again). */
+export type WsOpenReq = { projectId: string; url: string; pane?: number; label?: string };
+const openSubs = new Set<(v: WsOpenReq) => void>();
 export const wsOpen = {
   has: () => openSubs.size > 0,
-  emit: (v: { projectId: string; url: string }) => openSubs.forEach((f) => f(v)),
-  on: (f: (v: { projectId: string; url: string }) => void) => {
+  emit: (v: WsOpenReq) => openSubs.forEach((f) => f(v)),
+  on: (f: (v: WsOpenReq) => void) => {
     openSubs.add(f);
     return () => void openSubs.delete(f);
   },
