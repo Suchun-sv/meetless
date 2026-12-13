@@ -330,6 +330,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       if (k === 'Escape') return stop(), switcher.close();
       if (s.mode.kind === 'cycle') {
         stop();
+        // A held Tab repeats (fast on Windows): one press, one step.
+        if (e.repeat) return;
         if (k === 'ArrowRight') return setSel((x) => (len ? (x + 1) % len : 0));
         if (k === 'ArrowLeft') return setSel((x) => (len ? (x - 1 + len) % len : 0));
         if (k === 'Tab' || k === 'ArrowDown') return setSel((x) => (len ? (x + (e.shiftKey && k === 'Tab' ? len - 1 : 1)) % len : 0));
@@ -420,8 +422,15 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
       const len = st.current.rows.length;
       return len ? (x + (d === 1 ? 1 : len - 1)) % len : 0;
     }));
+    // Fallback for a missed modifier release: only a real move (30 px), not a touchpad's jitter, and
+    // not in the first half second.
+    const opened = Date.now();
+    let start: { x: number; y: number } | null = null;
     const onMove = (e: MouseEvent) => {
-      if (st.current.mode.kind === 'cycle' && !(mac ? e.altKey : e.ctrlKey)) F.current.activate(st.current.rows[st.current.sel]);
+      if (st.current.mode.kind !== 'cycle' || (mac ? e.altKey : e.ctrlKey) || Date.now() - opened < 500) return;
+      start ??= { x: e.screenX, y: e.screenY };
+      if (Math.hypot(e.screenX - start.x, e.screenY - start.y) < 30) return;
+      F.current.activate(st.current.rows[st.current.sel]);
     };
     window.addEventListener('mousemove', onMove, true);
     window.addEventListener('keydown', onKey, true);
