@@ -1671,5 +1671,6 @@
   "set.codeSleep.hint": "code-server pages in the workspace not shown for this long are unloaded to free server memory; press Wake on the page to reopen.",
   "wb.openIn": "Open in workspace",
   "wb.openInTitle": "Open in which pane",
-  "sw.stayHere": "Current project; let go to stay"
+  "sw.stayHere": "Current project; let go to stay",
+  "sw.releaseAlt": "Release Alt"
 }

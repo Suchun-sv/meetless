@@ -1671,5 +1671,6 @@
   "set.codeSleep.hint": "工作区里的 code-server 页面超过设定时间未显示即休眠，以释放服务器内存；休眠后在页面上点「恢复」重新打开。",
   "wb.openIn": "在工作区打开",
   "wb.openInTitle": "在哪一栏打开",
-  "sw.stayHere": "当前项目，松开即留在这里"
+  "sw.stayHere": "当前项目，松开即留在这里",
+  "sw.releaseAlt": "松开 Alt"
 }

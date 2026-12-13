@@ -334,7 +334,9 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
         if (e.repeat) return;
         if (k === 'ArrowRight') return setSel((x) => (len ? (x + 1) % len : 0));
         if (k === 'ArrowLeft') return setSel((x) => (len ? (x - 1 + len) % len : 0));
-        if (k === 'Tab' || k === 'ArrowDown') return setSel((x) => (len ? (x + (e.shiftKey && k === 'Tab' ? len - 1 : 1)) % len : 0));
+        // The step key: Tab (⌥Tab on macOS), or Q (Alt+Q elsewhere).
+        const step = k === 'Tab' || e.code === 'KeyQ';
+        if (step || k === 'ArrowDown') return setSel((x) => (len ? (x + (e.shiftKey && step ? len - 1 : 1)) % len : 0));
         if (k === 'ArrowUp') return setSel((x) => (len ? (x - 1 + len) % len : 0));
         if (k === 'Enter') return F.current.activate(s.rows[s.sel]);
         return;
@@ -409,7 +411,8 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
     };
     const onUp = (e: KeyboardEvent) => {
       // Alt+Tab: letting go of the modifier switches to the selected project.
-      if (st.current.mode.kind === 'cycle' && (mac ? e.key === 'Alt' : e.key === 'Control')) {
+      if (st.current.mode.kind === 'cycle' && e.key === 'Alt') {
+        e.preventDefault();
         F.current.activate(st.current.rows[st.current.sel]);
         return;
       }
@@ -427,7 +430,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
     const opened = Date.now();
     let start: { x: number; y: number } | null = null;
     const onMove = (e: MouseEvent) => {
-      if (st.current.mode.kind !== 'cycle' || (mac ? e.altKey : e.ctrlKey) || Date.now() - opened < 500) return;
+      if (st.current.mode.kind !== 'cycle' || e.altKey || Date.now() - opened < 500) return;
       start ??= { x: e.screenX, y: e.screenY };
       if (Math.hypot(e.screenX - start.x, e.screenY - start.y) < 30) return;
       F.current.activate(st.current.rows[st.current.sel]);
@@ -579,7 +582,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
             onPick={(i) => activate(rows[i])}
             groupOf={groupOf}
             current={current}
-            hints={[[MAC_KEYS ? '⌥Tab' : 'Ctrl+Tab', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseCtrl'), t('sw.k.open')], ['esc', t('common.cancel')]]}
+            hints={[[MAC_KEYS ? '⌥Tab' : 'Alt+Q', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseAlt'), t('sw.k.open')], ['esc', t('common.cancel')]]}
           />
         </View>
       </Modal>

@@ -161,8 +161,8 @@ export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
 /** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
 export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
-  // Alt+Tab-like project cycling: ⌥Tab on macOS (⌘Tab is the system's), Ctrl+Tab elsewhere.
-  if ((e.code === 'Tab' || e.key === 'Tab') && (MAC ? e.altKey && !e.metaKey && !e.ctrlKey : e.ctrlKey && !e.altKey && !e.metaKey)) return e.shiftKey ? 'cycleBack' : 'cycle';
+  // Alt+Tab-like project cycling: ⌥Tab on macOS (⌘Tab is the system's), Alt+Q elsewhere (Windows keeps Alt+Tab).
+  if (MAC ? (e.code === 'Tab' || e.key === 'Tab') && e.altKey && !e.metaKey && !e.ctrlKey : e.code === 'KeyQ' && e.altKey && !e.ctrlKey && !e.metaKey) return e.shiftKey ? 'cycleBack' : 'cycle';
   const primary = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!primary) return null;
   const code = e.code ?? '';
