@@ -85,7 +85,7 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids:
             return (
               <Pressable key={id} onPress={() => onPick(i)} style={[st.card, { width: cardW }, compact && st.cardCmp, on && st.cardOn]}>
                 <Text size="xs" mono color={on ? 'textSecondary' : 'textTertiary'} style={st.num} tight>
-                  {id === current ? t('sw.currentShort') : String(i + 1)}
+                  {id === current ? t('sw.currentShort') : i < 9 ? String(i + 1) : ''}
                 </Text>
                 <View style={[st.tile, compact && st.tileCmp, { backgroundColor: tileBg(h) }]}>
                   <Text weight="semibold" style={{ color: tileFg(h), fontSize: /[㐀-鿿]/.test(m) ? (compact ? 20 : 24) : compact ? 17 : 20, lineHeight: compact ? 22 : 26 }} tight>

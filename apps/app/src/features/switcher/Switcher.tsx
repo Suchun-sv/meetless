@@ -96,7 +96,11 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
   const { rows, cols } = useMemo((): { rows: Row[]; cols: Row[][] | null } => {
     if (mode.kind === 'cycle') {
       // As macOS ⌘Tab: the current project first, the previous one selected; letting go on the current stays.
-      const ids = [...(current && byId.has(current) ? [current] : []), ...prefs.recent.map((r) => r.projectId).filter((id) => id !== current && byId.has(id))].slice(0, 9);
+      // Every project, as macOS ⌘Tab shows every app: most recently used first, then the rest by name;
+      // the strip scrolls to keep the selection in view.
+      const seen = new Set<Id>();
+      const order = [current, ...prefs.recent.map((r) => r.projectId), ...[...projects].sort((a, b) => a.name.localeCompare(b.name, 'zh')).map((p) => p.id)];
+      const ids = order.filter((id): id is Id => !!id && byId.has(id) && !seen.has(id) && !!seen.add(id)).slice(0, 40);
       return { rows: ids.map((id, i): Row => ({ k: 'project', id, num: i + 1, group: groupOf.get(id) })), cols: null };
     }
     if (mode.kind === 'newProject') return { rows: TEMPLATES.map((tp, i) => ({ k: 'template', t: tp, num: i + 1 })), cols: null };
