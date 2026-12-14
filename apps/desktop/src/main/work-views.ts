@@ -1,4 +1,3 @@
-import { tabHold } from './tab-hold';
 import { app, BrowserWindow, ipcMain, session, shell, WebContentsView, type Input, type WebContents } from 'electron';
 import { existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -101,7 +100,6 @@ export function installWorkViews(opts: {
     });
     // App-level shortcuts work with the focus in a page (never touching an IME composition).
     wc.on('before-input-event', (e, input) => {
-      if (tabHold(wc, e, input, () => (owner.focus(), send(owner, { type: 'wsShortcut', name: 'switcher' })))) return;
       if (input.type !== 'keyDown' || input.isComposing || input.key === 'Process') return;
       const name = opts.shortcut(input);
       if (!name) return;
