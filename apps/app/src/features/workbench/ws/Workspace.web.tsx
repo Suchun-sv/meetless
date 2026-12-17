@@ -206,14 +206,14 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     setFocused(i);
   };
   const closeTab = (i: number, tabId: string) => {
-    commit(
-      withPanes((ps) => {
-        const p = ps[i]!;
-        const at = p.tabs.indexOf(tabId);
-        p.tabs.splice(at, 1);
-        if (p.active === tabId) p.active = p.tabs[Math.min(at, p.tabs.length - 1)] ?? null;
-      }),
-    );
+    const next = withPanes((ps) => {
+      const p = ps[i]!;
+      const at = p.tabs.indexOf(tabId);
+      p.tabs.splice(at, 1);
+      if (p.active === tabId) p.active = p.tabs[Math.min(at, p.tabs.length - 1)] ?? null;
+    });
+    // A tab from Paseo (自动) stays closed instead of coming back with the next sync.
+    commit(map.get(tabId)?.managed ? { ...next, closed: [...(L.closed ?? []).filter((x) => x !== tabId), tabId] } : next);
   };
   const moveTab = (tabId: string, from: number, to: number) => {
     setAdding((a) => ({ ...a, [L.panes[to]!.id]: false }));
@@ -237,7 +237,8 @@ function Workspace({ projectId, active, only }: { projectId: Id; active: boolean
     else if (from >= 0) moveTab(id, from, i);
     else {
       setAdding((a) => ({ ...a, [L.panes[i]!.id]: false }));
-      commit(withPanes((ps) => (ps[i]!.tabs.push(id), void (ps[i]!.active = id))));
+      const next = withPanes((ps) => (ps[i]!.tabs.push(id), void (ps[i]!.active = id)));
+      commit({ ...next, closed: (L.closed ?? []).filter((x) => x !== id) });
     }
   };
   const addLink = async (i: number, raw: string, label?: string, visible?: number): Promise<boolean> => {

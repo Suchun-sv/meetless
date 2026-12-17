@@ -62,6 +62,10 @@ function cleanLayout(raw: unknown): WorkLayout {
   const v = (raw as { visible?: unknown }).visible;
   return {
     visible: typeof v === 'number' && v >= 1 && v <= 3 ? Math.round(v) : panes.length,
+    closed: (() => {
+      const c = (raw as { closed?: unknown }).closed;
+      return Array.isArray(c) ? c.filter((x): x is string => typeof x === 'string').slice(0, 60).map((x) => x.slice(0, 64)) : [];
+    })(),
     panes: panes.map((x, i) => {
       const p = (x ?? {}) as Record<string, unknown>;
       const tabs = Array.isArray(p.tabs) ? p.tabs.filter((t): t is string => typeof t === 'string').slice(0, 40).map((t) => t.slice(0, 64)) : [];

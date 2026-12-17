@@ -32,6 +32,18 @@ export function useWorkbench(projectId: Id | null) {
       setError(null);
     } else setError(r.code);
   }, [api, projectId]);
+  // Links the plugin changed (a project's folder moved) arrive without a restart: read again on focus
+  // and every 2 minutes.
+  useEffect(() => {
+    if (!projectId || Platform.OS !== 'web' || typeof window === 'undefined') return;
+    const again = () => void reload();
+    window.addEventListener('focus', again);
+    const t = setInterval(again, 120_000);
+    return () => {
+      window.removeEventListener('focus', again);
+      clearInterval(t);
+    };
+  }, [projectId, reload]);
   const shownFor = useRef<Id | null>(null);
   useEffect(() => {
     // Cleared only when the project changes; a refetch keeps the pages up.
@@ -91,14 +103,15 @@ export function reconcile(links: WorkLink[], stored: WorkLayout | null): Require
     return { id: p?.id ?? `p${i}`, name: p?.name || PANE_NAMES[i]!, tabs, active: p?.active && tabs.includes(p.active) ? p.active : (tabs[0] ?? null), flex: p?.flex ?? 1 };
   });
   const visible = Math.max(1, Math.min(MAX_PANES, stored?.visible ?? MAX_PANES));
-  const placed = new Set(panes.flatMap((p) => p.tabs));
+  const closed = (stored?.closed ?? []).filter((id) => ids.has(id));
+  const placed = new Set([...panes.flatMap((p) => p.tabs), ...closed]);
   for (const l of links) {
     if (placed.has(l.id)) continue;
     const p = panes[homePane(l.kind, visible)]!;
     p.tabs.push(l.id);
     p.active ??= l.id;
   }
-  return { panes, visible };
+  return { panes, visible, closed };
 }
 
 /* The Meetless layer's state (wide screens): full (Meetless over everything), rail or side (the workspace shows). */

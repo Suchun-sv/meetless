@@ -351,6 +351,8 @@ export interface WorkLayout {
   panes: WorkPane[];
   /** How many of the panes show (1–3); the rest keep their tabs. */
   visible?: number;
+  /** Managed tabs the user closed: not put back by the next sync (reopened from 新标签页). */
+  closed?: string[];
 }
 export interface Workbench {
   links: WorkLink[];
