@@ -92,6 +92,17 @@ try {
     const crashed = errors.filter((e) => e.startsWith('pageerror')).length > before;
     check(`opens ${path}${testId ? ` with ${testId}` : ''}`, found && !crashed, crashed ? 'page error' : found ? '' : `${testId} not found`);
   }
+  // Alt+Tab opens the project strip on Linux (macOS: ⌥Tab; Windows keeps Alt+Q only).
+  if (process.platform === 'linux') {
+    await win.getByTestId('nav-home').click();
+    await win.keyboard.down('Alt');
+    await win.keyboard.press('Tab');
+    const strip = await win.getByTestId('switcher-cycle').first().waitFor({ timeout: 5000 }).then(() => true, () => false);
+    await win.screenshot({ path: `${shots}/expo-04-alt-tab.png` });
+    await win.keyboard.press('Escape');
+    await win.keyboard.up('Alt');
+    check('Alt+Tab opens the project strip (linux)', strip);
+  }
   const csp = errors.filter((e) => /Content Security Policy|Refused to/.test(e));
   check('no CSP violations', csp.length === 0, csp.slice(0, 3).join(' | '));
 } catch (e) {

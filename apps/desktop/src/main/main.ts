@@ -33,9 +33,10 @@ const INACTIVE = process.env.MEETLESS_LAUNCH_INACTIVE === '1';
 /** 工作台 shortcuts from a page (features/workbench/model.ts matchShortcut, on the main side). */
 function wsShortcutName(input: Electron.Input): string | null {
   const mac = process.platform === 'darwin';
-  // Alt+Tab-like project cycling: ⌥Tab on macOS, Alt+Q elsewhere (Windows keeps Alt+Tab).
-  // A held Tab's repeats are swallowed (kept from the page) but do not step.
-  if (mac ? input.code === 'Tab' && input.alt && !input.meta && !input.control : input.code === 'KeyQ' && input.alt && !input.control && !input.meta)
+  // Alt+Tab-like project cycling: ⌥Tab on macOS, Alt+Tab or Alt+Q on Linux, Alt+Q on Windows
+  // (Windows keeps Alt+Tab). A held key's repeats are swallowed (kept from the page) but do not step.
+  const tab = input.code === 'Tab';
+  if (input.alt && !input.meta && !input.control && (mac ? tab : input.code === 'KeyQ' || (process.platform === 'linux' && tab)))
     return input.isAutoRepeat ? 'cycleRepeat' : input.shift ? 'cycleBack' : 'cycle';
   if (!(mac ? input.meta && !input.control : input.control && !input.meta)) return null;
   const c = input.code;

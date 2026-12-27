@@ -52,7 +52,14 @@ async function load(deps: ApiDeps, userId: Id, projectId: Id): Promise<{ doc: Re
   return { doc, all, cur: all[projectId] ?? {} };
 }
 
-const view = (s: Stored): Workbench => ({ links: [...(s.managed ?? []), ...(s.own ?? [])], managedAt: s.managedAt ?? null, layout: s.layout ?? null });
+/** Each page once: managed links by id (several workspaces in one folder share its code page), and an
+ * own link the user (or 在工作区打开) added for a page the plugin now keeps is dropped for the managed one. */
+const view = (s: Stored): Workbench => {
+  const seen = new Set<string>();
+  const managed = (s.managed ?? []).filter((l) => !seen.has(l.id) && !!seen.add(l.id));
+  const urls = new Set(managed.map((l) => l.url));
+  return { links: [...managed, ...(s.own ?? []).filter((l) => !urls.has(l.url))], managedAt: s.managedAt ?? null, layout: s.layout ?? null };
+};
 
 /** At most 3 panes (the design's 1–3 columns); ids and names short, flex positive. Tab ids are not checked here: the client drops unknown ones. */
 function cleanLayout(raw: unknown): WorkLayout {

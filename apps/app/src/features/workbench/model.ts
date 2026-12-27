@@ -172,10 +172,14 @@ export function keepMounted(order: string[], used: string[], pid: string, max = 
 /** Shortcut names shared by the window keydown handler and the desktop's webview forwarding. */
 export type WsShortcut = 'toggleFull' | 'toggleSide' | 'back' | 'pane1' | 'pane2' | 'pane3' | 'maximize' | 'focusExpand' | 'cols2' | 'cols3' | 'switcher' | 'cycle' | 'cycleBack';
 const MAC = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
+/** Linux (not Android): Alt+Tab is free there (niri binds Super+Tab), so it steps as well as Alt+Q. */
+const LINUX = typeof navigator !== 'undefined' && /Linux/.test(navigator.platform ?? '') && !/Android/.test(navigator.userAgent ?? '');
 /** Matches a keydown (window, or one forwarded from a webview) to a workspace shortcut. */
 export function matchShortcut(e: { key: string; code?: string; metaKey: boolean; ctrlKey: boolean; altKey: boolean; shiftKey: boolean }): WsShortcut | null {
-  // Alt+Tab-like project cycling: ⌥Tab on macOS (⌘Tab is the system's), Alt+Q elsewhere (Windows keeps Alt+Tab).
-  if (MAC ? (e.code === 'Tab' || e.key === 'Tab') && e.altKey && !e.metaKey && !e.ctrlKey : e.code === 'KeyQ' && e.altKey && !e.ctrlKey && !e.metaKey) return e.shiftKey ? 'cycleBack' : 'cycle';
+  // Alt+Tab-like project cycling: ⌥Tab on macOS (⌘Tab is the system's), Alt+Tab or Alt+Q on Linux,
+  // Alt+Q on Windows (Windows keeps Alt+Tab).
+  const tab = e.code === 'Tab' || e.key === 'Tab';
+  if (e.altKey && !e.metaKey && !e.ctrlKey && (MAC ? tab : e.code === 'KeyQ' || (LINUX && tab))) return e.shiftKey ? 'cycleBack' : 'cycle';
   const primary = MAC ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey;
   if (!primary) return null;
   const code = e.code ?? '';

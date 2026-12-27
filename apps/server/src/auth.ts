@@ -90,6 +90,9 @@ export type AuthFailure = { error: 'UNAUTHENTICATED' | 'TOKEN_REVOKED' };
 
 export const isAuthFailure = <T extends object>(r: T | AuthFailure): r is AuthFailure => 'error' in r;
 
+/** `last_used_at` is written at most this often per token (it was one DB write per request). */
+const TOUCH_EVERY_MS = 5 * 60_000;
+
 /**
  * Checks bearer tokens: personal (`mlp_`) and agent (`mla_`) tokens against the
  * account store by hash, dev tokens against `dev` (null = dev auth off, so every
@@ -98,6 +101,8 @@ export const isAuthFailure = <T extends object>(r: T | AuthFailure): r is AuthFa
  */
 export class Authenticator {
   private readonly revokedListeners = new Set<(tokenId: Id) => void>();
+  /** When each token's `last_used_at` was last written (ms): at most once per TOUCH_EVERY_MS, not on every request. */
+  private readonly touched = new Map<Id, number>();
 
   constructor(
     private readonly accounts: AccountStore,
@@ -124,7 +129,12 @@ export class Authenticator {
       const row = await this.accounts.tokenByHash(hashSecret(token));
       if (!row || row.kind !== kind) return { error: 'UNAUTHENTICATED' };
       if (row.revokedAt) return { error: 'TOKEN_REVOKED' };
-      await this.accounts.touchToken(row.id, this.now().toISOString());
+      const at = this.now();
+      const last = this.touched.get(row.id);
+      if (last === undefined || at.getTime() - last >= TOUCH_EVERY_MS) {
+        await this.accounts.touchToken(row.id, at.toISOString());
+        this.touched.set(row.id, at.getTime());
+      }
       return { userId: row.userId, kind: row.kind, tokenId: row.id, label: row.label, projectId: row.projectId ?? null, readOnly: row.readOnly === true };
     }
     const u = this.dev?.byTokenValue(token) ?? null;

@@ -39,6 +39,7 @@ const TEMPLATES: Template[] = [
 ];
 const DONE = new Set(['met', 'dropped', 'refuted', 'held']);
 const MAC_KEYS = typeof navigator !== 'undefined' && /Mac|iP(hone|ad)/.test(navigator.platform ?? '');
+const LINUX_KEYS = typeof navigator !== 'undefined' && /Linux/.test(navigator.platform ?? '') && !/Android/.test(navigator.userAgent ?? '');
 
 /** Mounts once in the shell: records project visits and shows the panel when open. */
 export function SwitcherHost() {
@@ -338,7 +339,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
         if (e.repeat) return;
         if (k === 'ArrowRight') return setSel((x) => (len ? (x + 1) % len : 0));
         if (k === 'ArrowLeft') return setSel((x) => (len ? (x - 1 + len) % len : 0));
-        // The step key: Tab (⌥Tab on macOS), or Q (Alt+Q elsewhere).
+        // The step key: Tab (⌥Tab on macOS, Alt+Tab on Linux), or Q (Alt+Q on Linux and Windows).
         const step = k === 'Tab' || e.code === 'KeyQ';
         if (step || k === 'ArrowDown') return setSel((x) => (len ? (x + (e.shiftKey && step ? len - 1 : 1)) % len : 0));
         if (k === 'ArrowUp') return setSel((x) => (len ? (x - 1 + len) % len : 0));
@@ -586,7 +587,7 @@ function Switcher({ mode, current }: { mode: SwitcherMode; current: Id | null })
             onPick={(i) => activate(rows[i])}
             groupOf={groupOf}
             current={current}
-            hints={[[MAC_KEYS ? '⌥Tab' : 'Alt+Q', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseAlt'), t('sw.k.open')], ['esc', t('common.cancel')]]}
+            hints={[[MAC_KEYS ? '⌥Tab' : LINUX_KEYS ? 'Alt+Tab / Alt+Q' : 'Alt+Q', t('sw.k.next')], ['⇧', t('sw.k.prev')], [MAC_KEYS ? t('sw.releaseOpt') : t('sw.releaseAlt'), t('sw.k.open')], ['esc', t('common.cancel')]]}
           />
         </View>
       </Modal>

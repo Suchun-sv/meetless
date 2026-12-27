@@ -22,6 +22,13 @@ import type {
 
 /** JSON for a jsonb column: Postgres refuses the NUL character (\u0000) in jsonb text, which text from
  * PDFs and OCR sometimes holds; it is dropped (a refused write once took the whole server down). */
+/** JSON with object keys sorted (jsonb reorders keys), for comparing docs. */
+export function stableJson(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x,
+  );
+}
+
 function jsonb(v: unknown): string {
   return JSON.stringify(v, (_k, x) => (typeof x === 'string' && x.includes('\u0000') ? x.replace(/\u0000/g, '') : x));
 }
@@ -486,6 +493,8 @@ const toCallRow = (r: AgentCallDbRow): AgentCallRow => ({
 /** Invites, tokens and the agent call log, against the real Postgres schema (migration 4). */
 export class PgAccountStore implements AccountStore {
   private readonly t: string;
+  /** Each user's settings doc as last read or written here (stableJson), so an unchanged doc is not rewritten. */
+  private readonly settingsSeen = new Map<Id, string>();
   constructor(
     private readonly pool: pg.Pool,
     schema: string,
@@ -692,14 +701,21 @@ export class PgAccountStore implements AccountStore {
 
   async userSettings(userId: Id): Promise<Record<string, unknown> | null> {
     const r = await this.pool.query<{ doc: Record<string, unknown> }>(`select doc from ${this.t}.ml_user_settings where user_id = $1`, [userId]);
-    return r.rows[0]?.doc ?? null;
+    const doc = r.rows[0]?.doc ?? null;
+    if (doc) this.settingsSeen.set(userId, stableJson(doc));
+    else this.settingsSeen.delete(userId);
+    return doc;
   }
 
   async putUserSettings(userId: Id, doc: Record<string, unknown>): Promise<void> {
+    // The doc as last read or written: an unchanged doc is not written again (it is rewritten whole).
+    const key = stableJson(doc);
+    if (this.settingsSeen.get(userId) === key) return;
     await this.pool.query(
       `insert into ${this.t}.ml_user_settings (user_id, doc) values ($1, $2) on conflict (user_id) do update set doc = excluded.doc`,
       [userId, jsonb(doc)],
     );
+    this.settingsSeen.set(userId, key);
   }
 
   async ccSessions(projectId: Id): Promise<CcSessionRow[]> {

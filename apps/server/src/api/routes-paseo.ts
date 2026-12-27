@@ -22,9 +22,50 @@ const STATUSES = new Set(['initializing', 'idle', 'running', 'error', 'closed'])
 const WKS = /^[\w-]{1,64}$/;
 const FAILED_KEEP_MS = 24 * 3600_000;
 
+/**
+ * The plugin pushes its snapshot every 30 s and after events; most pushes change nothing, and each
+ * write rewrites the whole settings doc. So (2026-12-25): an unchanged snapshot is not written, only
+ * when it was last seen is kept here; a changed one is written at most once per SNAP_WRITE_MS per
+ * user, and a later write carries the last one. Until then `load` reads the newer snapshot from here.
+ */
+const SNAP_WRITE_MS = 60_000;
+interface SnapMem {
+  seen: Map<Id, string>;
+  pending: Map<Id, PaseoSnapshot>;
+  wrote: Map<Id, number>;
+  timers: Map<Id, ReturnType<typeof setTimeout>>;
+}
+const snapMem = new WeakMap<object, SnapMem>();
+function mem(deps: ApiDeps): SnapMem {
+  let m = snapMem.get(deps.accounts);
+  if (!m) snapMem.set(deps.accounts, (m = { seen: new Map(), pending: new Map(), wrote: new Map(), timers: new Map() }));
+  return m;
+}
+
+/** JSON with object keys sorted (the stored doc comes back from jsonb in another key order). */
+function stable(v: unknown): string {
+  return JSON.stringify(v, (_k, x: unknown) =>
+    x && typeof x === 'object' && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))) : x,
+  );
+}
+
+function snapKey(s: PaseoSnapshot | undefined): string {
+  if (!s) return '';
+  const { at: _at, ...rest } = s as PaseoSnapshot & { at?: string };
+  return stable(rest);
+}
+
 async function load(deps: ApiDeps, userId: Id) {
   const doc = (await deps.accounts.userSettings(userId)) ?? {};
-  const cur = (doc.paseo && typeof doc.paseo === 'object' ? doc.paseo : {}) as Stored;
+  let cur = (doc.paseo && typeof doc.paseo === 'object' ? doc.paseo : {}) as Stored;
+  const m = mem(deps);
+  const pending = m.pending.get(userId);
+  const seen = m.seen.get(userId);
+  const base = pending ?? cur.snap;
+  if (base && seen) {
+    const stored = cur.snap?.at ?? '';
+    cur = { ...cur, snap: { ...base, at: seen > stored ? seen : stored } };
+  }
   const save = (next: Stored) => deps.accounts.putUserSettings(userId, { ...doc, paseo: next });
   return { cur, save };
 }
@@ -193,8 +234,37 @@ export const PASEO_HANDLERS: Partial<{ [K in ApiName]: Handler<K> }> = {
   },
   'paseo.agentSnapshot': async ({ p, req, deps }) => {
     const snap = cleanSnap(req as unknown as Record<string, unknown>);
-    const { cur, save } = await load(deps, p.userId);
-    await save({ ...cur, snap: { ...snap, at: new Date().toISOString() } });
+    const m = mem(deps);
+    const userId = p.userId;
+    const at = new Date().toISOString();
+    m.seen.set(userId, at);
+    const { cur, save } = await load(deps, userId);
+    if (snapKey(snap) !== snapKey(cur.snap)) {
+      const wait = (m.wrote.get(userId) ?? 0) + SNAP_WRITE_MS - Date.now();
+      if (wait <= 0) {
+        m.pending.delete(userId);
+        await save({ ...cur, snap: { ...snap, at } });
+        m.wrote.set(userId, Date.now());
+      } else {
+        m.pending.set(userId, snap);
+        if (!m.timers.has(userId)) {
+          const t = setTimeout(() => {
+            m.timers.delete(userId);
+            const last = m.pending.get(userId);
+            if (!last) return;
+            void load(deps, userId)
+              .then(async (l) => {
+                await l.save({ ...l.cur, snap: { ...last, at: m.seen.get(userId) ?? new Date().toISOString() } });
+                m.wrote.set(userId, Date.now());
+                if (m.pending.get(userId) === last) m.pending.delete(userId);
+              })
+              .catch(() => undefined);
+          }, wait);
+          t.unref?.();
+          m.timers.set(userId, t);
+        }
+      }
+    }
     const binds: Record<Id, string[]> = {};
     for (const [pid, byNeed] of Object.entries(cur.binds ?? {})) {
       // Needs since deleted no longer hold their workspaces.
