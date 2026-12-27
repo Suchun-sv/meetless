@@ -40,6 +40,8 @@ const DARK = scheme === 'dark';
 const tileBg = (h: number) => (DARK ? `hsl(${h} 32% 27%)` : `hsl(${h} 75% 94%)`);
 const tileFg = (h: number) => (DARK ? `hsl(${h} 60% 82%)` : `hsl(${h} 50% 36%)`);
 const WAIT = '#E5A812';
+/** The info bar's width with the selected project and the four key hints (Alt+Tab / Alt+Q the longest). */
+const MIN_W = 780;
 
 export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids: Id[]; sel: number; onPick: (i: number) => void; groupOf: Map<Id, string>; hints: [string, string][]; current?: Id | null }) {
   const { t, live, today } = useApp();
@@ -48,12 +50,15 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids:
   const compact = width < 1180;
   const cardW = compact ? 96 : 120;
   const scroll = useRef<ScrollView>(null);
-  const panelW = Math.min(width - 48, ids.length * (cardW + 4) + 20);
+  const stripW = ids.length * (cardW + 4) + 20;
+  // With the hints shown (wide windows) the panel is at least as wide as the info bar needs; a few
+  // cards sit centred in it.
+  const panelW = Math.min(width - 48, width >= 900 ? Math.max(stripW, MIN_W) : stripW);
   // Keep the selected card in view.
   useEffect(() => {
-    if (ids.length * (cardW + 4) + 20 <= panelW) return;
+    if (stripW <= panelW) return;
     scroll.current?.scrollTo({ x: Math.max(0, sel * (cardW + 4) - (panelW - cardW) / 2), animated: false });
-  }, [sel, cardW, panelW, ids.length]);
+  }, [sel, cardW, panelW, stripW]);
   // Initials shared by two shown projects: the later one takes its first two letters.
   const marks = new Map<Id, string>();
   const used = new Set<string>();
@@ -73,7 +78,7 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids:
   return (
     <View style={[st.panel, st.noRing, { width: panelW }]} testID="switcher-cycle">
       {ids.length ? (
-        <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} style={st.noRing} contentContainerStyle={st.row}>
+        <ScrollView ref={scroll} horizontal showsHorizontalScrollIndicator={false} style={st.noRing} contentContainerStyle={[st.row, st.rowFill]}>
           {ids.map((id, i) => {
             const p = live.projects[id];
             if (!p) return null;
@@ -128,7 +133,7 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids:
               </Text>
             ) : null}
             {groupOf.get(selId) ? (
-              <Text size="xs" color="textTertiary" tight>
+              <Text size="xs" color="textTertiary" numberOfLines={1} tight>
                 {groupOf.get(selId)}
               </Text>
             ) : null}
@@ -136,7 +141,7 @@ export function CycleStrip({ ids, sel, onPick, groupOf, hints, current }: { ids:
             {so?.waiting ? <Item dot={WAIT} text={t('sw.waiting', { n: so.waiting })} color="warning" /> : null}
             {so?.running ? <Item dot={colors.success} text={t('sw.running', { n: so.running })} color="textSecondary" /> : null}
             {sdue ? (
-              <Text size="xs" color={sdue.tone === 'danger' ? 'danger' : sdue.tone === 'urgent' ? 'warning' : 'textSecondary'} tight>
+              <Text size="xs" color={sdue.tone === 'danger' ? 'danger' : sdue.tone === 'urgent' ? 'warning' : 'textSecondary'} numberOfLines={1} tight>
                 {sdue.tone === 'muted' ? t('sw.dueOn', { d: sdue.text }) : sdue.text}
               </Text>
             ) : null}
@@ -175,6 +180,7 @@ const st = StyleSheet.create({
   noRing: { outlineStyle: 'none' } as object,
   panel: { backgroundColor: colors.bg, borderRadius: 16, overflow: 'hidden', borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 28, shadowOffset: { width: 0, height: 10 } },
   row: { flexDirection: 'row', gap: 4, padding: 12 },
+  rowFill: { flexGrow: 1, justifyContent: 'center' },
   card: { alignItems: 'center', gap: 10, paddingTop: 16, paddingBottom: 12, paddingHorizontal: 8, borderRadius: 12, borderWidth: 1.5, borderColor: 'transparent', outlineStyle: 'none' } as object,
   cardCmp: { paddingTop: 14, paddingBottom: 10, paddingHorizontal: 6, gap: 8 },
   cardOn: { backgroundColor: colors.selected, borderColor: colors.borderStrong },
