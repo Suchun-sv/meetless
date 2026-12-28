@@ -12,7 +12,7 @@ import { Row, SectionLabel } from '../../inputs/ui/common';
 import { useLayout } from '@/theme';
 import { InboxAnalyzerRow } from './InboxAnalyzerRow';
 import { NewProjectPrefs } from './NewProjectPrefs';
-import { CODE_SLEEP_CHOICES, codeSleepPref, useCodeSleep } from '@/features/workbench/model';
+import { CODE_SLEEP_CHOICES, codeSleepPref, KEEP_CHOICES, keepPref, useCodeSleep, useKeepPref } from '@/features/workbench/model';
 import { calloutPrimaryKey, signOutKey, updateBlock, type CalloutModel, type Platform as P } from '../model';
 
 /** 设置: who is signed in, language, version and update status, sign out. */
@@ -98,6 +98,7 @@ export function SettingsScreen() {
 
         <NewProjectPrefs />
 
+        {Platform.OS === 'web' ? <KeepRow /> : null}
         {Platform.OS === 'web' ? <CodeSleepRow /> : null}
 
         <SectionLabel>{t('set.version')}</SectionLabel>
@@ -162,6 +163,26 @@ function CodeSleepRow() {
       />
       <Text size="sm" color="textTertiary">
         {t('set.codeSleep.hint')}
+      </Text>
+    </>
+  );
+}
+
+/** 工作区 › 常开工作区: how many recent projects keep their workspace loaded. */
+function KeepRow() {
+  const { t } = useApp();
+  const v = useKeepPref();
+  return (
+    <>
+      <SectionLabel>{t('set.keep')}</SectionLabel>
+      <Segmented
+        value={String(v)}
+        onChange={(x) => keepPref.set(Number(x))}
+        accessibilityLabel={t('set.keep')}
+        options={KEEP_CHOICES.map((n) => ({ value: String(n), label: n ? t('set.keep.n', { n }) : t('set.keep.all') }))}
+      />
+      <Text size="sm" color="textTertiary">
+        {t('set.keep.hint')}
       </Text>
     </>
   );

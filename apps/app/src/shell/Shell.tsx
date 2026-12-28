@@ -98,6 +98,15 @@ function Wide({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (eff !== 'full' && pid) openWs.open(pid);
   }, [eff, pid]);
+  // Only the most recent workspaces stay loaded (设置 › 常开工作区); the rest unload after an hour idle.
+  useEffect(() => {
+    if (pid) openWs.touch(pid);
+  }, [pid]);
+  useEffect(() => {
+    const t = setInterval(() => openWs.prune(now.current.pid), 60_000);
+    openWs.prune(now.current.pid);
+    return () => clearInterval(t);
+  }, []);
   // Pane windows (拆到新窗口) show this project's pane.
   useEffect(() => {
     if (pid) wsPrefs.setCurrent(pid);

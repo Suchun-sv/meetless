@@ -1672,5 +1672,9 @@
   "wb.openIn": "Open in workspace",
   "wb.openInTitle": "Open in which pane",
   "sw.stayHere": "Current project; let go to stay",
-  "sw.releaseAlt": "Release Alt"
+  "sw.releaseAlt": "Release Alt",
+  "set.keep": "Workspaces kept loaded",
+  "set.keep.n": "Last {n}",
+  "set.keep.all": "All",
+  "set.keep.hint": "The most recent projects' workspaces stay loaded; others unload after an hour unused to free memory and reload when you return."
 }

@@ -1672,5 +1672,9 @@
   "wb.openIn": "在工作区打开",
   "wb.openInTitle": "在哪一栏打开",
   "sw.stayHere": "当前项目，松开即留在这里",
-  "sw.releaseAlt": "松开 Alt"
+  "sw.releaseAlt": "松开 Alt",
+  "set.keep": "常开工作区",
+  "set.keep.n": "最近 {n} 个",
+  "set.keep.all": "全部",
+  "set.keep.hint": "最近使用的几个项目工作区一直保持加载，切换即开；其余项目 1 小时未使用即卸载以释放内存，切回时重新加载。"
 }

@@ -367,8 +367,75 @@ function saveOpen(next: (string | null)[]) {
   }
   openWsSubs.forEach((f) => f());
 }
+/** When each open workspace was last shown (for keeping only the recent ones loaded). */
+const USED_KEY = 'meetless.ws.used';
+let usedAt: Record<string, number> = (() => {
+  try {
+    return typeof localStorage !== 'undefined' ? (JSON.parse(localStorage.getItem(USED_KEY) ?? '{}') as Record<string, number>) : {};
+  } catch {
+    return {};
+  }
+})();
+const saveUsed = () => {
+  try {
+    localStorage.setItem(USED_KEY, JSON.stringify(usedAt));
+  } catch {
+    /* not kept */
+  }
+};
+/** 设置 › 常开工作区: how many recent projects keep their workspace loaded (0 = all). */
+const KEEP_KEY = 'meetless.ws.keep';
+export const KEEP_CHOICES = [3, 5, 8, 0] as const;
+let keep: number = (() => {
+  try {
+    const v = Number(typeof localStorage !== 'undefined' ? (localStorage.getItem(KEEP_KEY) ?? 5) : 5);
+    return Number.isFinite(v) && v >= 0 ? v : 5;
+  } catch {
+    return 5;
+  }
+})();
+const keepSubs = new Set<() => void>();
+export const keepPref = {
+  get: () => keep,
+  set(n: number) {
+    keep = n;
+    try {
+      localStorage.setItem(KEEP_KEY, String(n));
+    } catch {
+      /* not kept */
+    }
+    keepSubs.forEach((f) => f());
+  },
+};
+export function useKeepPref(): number {
+  return useSyncExternalStore(
+    (f) => (keepSubs.add(f), () => void keepSubs.delete(f)),
+    () => keep,
+    () => keep,
+  );
+}
+/** A workspace not among the `keep` most recent and unused this long is unloaded (reopens on return). */
+const IDLE_MS = 60 * 60_000;
 export const openWs = {
   isOpen: (pid: string) => openSlots.includes(pid),
+  touch(pid: string) {
+    usedAt = { ...usedAt, [pid]: Date.now() };
+    saveUsed();
+  },
+  /** Unloads workspaces beyond the most recent `keep` that have been idle an hour; never the current one. */
+  prune(current: string | null, now = Date.now()) {
+    if (!keep) return;
+    const open = openSlots.filter((x): x is string => !!x);
+    // Workspaces open from before this was kept count as just used (nothing unloads at once).
+    if (open.some((x) => usedAt[x] === undefined)) {
+      for (const x of open) usedAt[x] ??= now;
+      saveUsed();
+    }
+    const ranked = [...open].sort((a, b) => (usedAt[b] ?? 0) - (usedAt[a] ?? 0));
+    const stay = new Set([...(current ? [current] : []), ...ranked.filter((x) => x !== current).slice(0, Math.max(0, keep - (current ? 1 : 0)))]);
+    const drop = open.filter((x) => !stay.has(x) && now - (usedAt[x] ?? 0) > IDLE_MS);
+    if (drop.length) saveOpen(openSlots.map((x) => (x && drop.includes(x) ? null : x)));
+  },
   open(pid: string) {
     if (openSlots.includes(pid)) return;
     const hole = openSlots.indexOf(null);
