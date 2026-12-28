@@ -36,6 +36,8 @@ function reasonText(t: ReturnType<typeof useApp>['t'], n: Need, r0: NextReason, 
 }
 
 const HYP_MENU: NeedStatus[] = ['testing', 'held', 'refuted'];
+/** How far a hypothesis sits in under its need. */
+const NEST = 28;
 
 /** A hypothesis row (mobile-v1 decision 4): no check circle; its status opens a 验证中 / 已验证 / 已否定 menu. */
 function HypLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => void; divider?: boolean }) {
@@ -57,9 +59,11 @@ function HypLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => void
   };
   const done = n.status === 'held' || n.status === 'met';
   return (
-    <View style={[styles.rowPad, { paddingLeft: space[5] + (row.nested ? 32 : 0) }]}>
-      <Pressable testID="m-need" accessibilityRole="button" onPress={() => onOpen(n)} style={({ pressed }) => [styles.hrow, divider && styles.hdiv, pressed && { opacity: 0.6 }]}>
-        {n.kind === 'ext' ? <CheckCircle needId={n.id} /> : <View style={styles.noCheck} />}
+    <View style={[styles.rowPad, row.nested && { paddingLeft: space[5] + NEST }]}>
+      {/* A hypothesis under its need: one step in, tied to it by a guide line. */}
+      {row.nested ? <View style={styles.guide} /> : null}
+      <Pressable testID="m-need" accessibilityRole="button" onPress={() => onOpen(n)} style={({ pressed }) => [styles.hrow, divider && !row.nested && styles.hdiv, pressed && { opacity: 0.6 }]}>
+        {n.kind === 'ext' ? <CheckCircle needId={n.id} /> : <View style={styles.hypMark} />}
         <Text mono size="sm" color="textTertiary" tight style={styles.hcode}>
           {n.code}
         </Text>
@@ -68,7 +72,7 @@ function HypLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => void
             {t('pv.mine')}
           </Text>
         ) : null}
-        <Text size="md" color={done ? 'textTertiary' : 'text'} numberOfLines={1} style={{ flex: 1 }} tight>
+        <Text size="md" color={done ? 'textTertiary' : 'text'} numberOfLines={2} style={{ flex: 1 }} tight>
           {n.title}
         </Text>
         <PaseoBadge projectId={n.projectId} needId={n.id} />
@@ -99,8 +103,24 @@ function HypLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => void
 }
 
 /** A need row: an external need is the shell's NeedRow (check circle with undo); a hypothesis is `HypLine`. */
-function NeedLine({ row, onOpen, divider }: { row: Row; onOpen: (n: Need) => void; divider?: boolean }) {
-  if (row.need.kind === 'hyp' || row.need.privateTo !== null) return <HypLine row={row} onOpen={onOpen} divider={divider} />;
+function NeedLine({ row, onOpen, divider, rows }: { row: Row; onOpen: (n: Need) => void; divider?: boolean; rows?: Row[] }) {
+  const { t } = useApp();
+  // Hypotheses with no need above them: under a small 「假设」 label after the needs.
+  const loose = (r: Row) => r.need.kind === 'hyp' && !r.nested;
+  const head = rows && loose(row) && rows.find(loose) === row && rows.some((r) => r.need.kind === 'ext') ? (
+    <View style={styles.hypHead}>
+      <Text size="xs" weight="medium" color="textTertiary" tight>
+        {t('kind.hyp')}
+      </Text>
+    </View>
+  ) : null;
+  if (row.need.kind === 'hyp' || row.need.privateTo !== null)
+    return (
+      <>
+        {head}
+        <HypLine row={row} onOpen={onOpen} divider={divider && !head} />
+      </>
+    );
   return (
     <View style={styles.rowPad}>
       <NeedRow testID="m-need" needId={row.need.id} depth={row.nested ? 1 : 0} divider={divider} onPress={() => onOpen(row.need)} trailing={<PaseoBadge projectId={row.need.projectId} needId={row.need.id} />} />
@@ -220,7 +240,7 @@ export function NeedsMobile({ projectId }: { projectId: Id }) {
             {t('col.empty')}
           </Text>
         ) : (
-          vm.rows.map((r, i) => <NeedLine key={r.need.id} row={r} onOpen={open} divider={i > 0} />)
+          vm.rows.map((r, i) => <NeedLine key={r.need.id} row={r} rows={vm.rows} onOpen={open} divider={i > 0} />)
         )}
       </View>
 
@@ -234,7 +254,7 @@ export function NeedsMobile({ projectId }: { projectId: Id }) {
                   {t('col.empty')}
                 </Text>
               ) : (
-                g.rows.map((r) => <NeedLine key={r.need.id} row={r} onOpen={open} />)
+                g.rows.map((r) => <NeedLine key={r.need.id} row={r} rows={g.rows} onOpen={open} />)
               )}
             </Fold>
           ))}
@@ -274,6 +294,10 @@ const styles = StyleSheet.create({
   hrow: { flexDirection: 'row', alignItems: 'center', gap: space[3], minHeight: 44, paddingVertical: 10 },
   hdiv: { borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
   noCheck: { width: 22 - space[1] },
+  // Same place and size as the check circle; dashed: a hypothesis is verified, not ticked.
+  hypMark: { width: 18, height: 18, marginHorizontal: 2, borderRadius: 4, borderWidth: 1.5, borderStyle: 'dashed', borderColor: colors.borderStrong, transform: [{ rotate: '45deg' }] },
+  guide: { position: 'absolute', left: space[5] + 11, top: 0, bottom: 0, width: StyleSheet.hairlineWidth * 2, backgroundColor: colors.borderStrong },
+  hypHead: { paddingHorizontal: space[5], paddingTop: space[4], paddingBottom: space[1], borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.borderStrong },
   hcode: { minWidth: 26 },
   menu: { marginLeft: 22 + space[2], borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.textInverse, overflow: 'hidden', marginBottom: space[2] },
   menuItem: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: space[4], paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

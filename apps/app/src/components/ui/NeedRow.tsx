@@ -89,7 +89,7 @@ export function NeedRow({ needId, depth = 0, onPress, check = true, divider, tes
   if (!n) return null;
   const done = DONE.has(n.status);
   return (
-    <View style={[styles.wrap, { paddingLeft: depth * 32 }]} testID={testID ?? `need-row-${n.code}`}>
+    <View style={[styles.wrap, { paddingLeft: depth * 28 }]} testID={testID ?? `need-row-${n.code}`}>
       {check ? <CheckCircle needId={needId} /> : null}
       <Pressable onPress={onPress} disabled={!onPress} style={({ pressed }) => [styles.row, divider && styles.divider, pressed && { opacity: 0.6 }]}>
         <Text mono size="sm" color="textTertiary" style={styles.code} tight>
@@ -100,7 +100,7 @@ export function NeedRow({ needId, depth = 0, onPress, check = true, divider, tes
             {t('pv.mine')}
           </Text>
         ) : null}
-        <Text size="md" color={done ? 'textTertiary' : 'text'} numberOfLines={1} style={{ flex: 1 }} tight>
+        <Text size="md" color={done ? 'textTertiary' : 'text'} numberOfLines={2} style={{ flex: 1 }} tight>
           {n.title}
         </Text>
         {trailing}
